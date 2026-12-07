@@ -35,3 +35,8 @@
 
 - Only snake_case is permitted for identifiers, types, files, and code constructs.
 - Do not use camelCase, PascalCase, kebab-case, or alternative casing styles unless strictly required by an external standard or protocol.
+
+## 9. Barrel-Only Imports & Exports
+
+- All module imports and exports must go exclusively through each directory's `index.ts` barrel file.
+- Never import directly from internal module files when an `index.ts` barrel exists.
