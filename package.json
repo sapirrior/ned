@@ -1,0 +1,24 @@
+{
+  "name": "ned",
+  "version": "0.1.0",
+  "description": "Self-hosted, single-owner Discord-native personal AI agent",
+  "type": "module",
+  "private": true,
+  "license": "Apache-2.0",
+  "scripts": {
+    "dev": "bun --watch src/index.ts",
+    "start": "bun src/index.ts",
+    "check": "bun check",
+    "fmt": "bun fmt",
+    "fmt:check": "bun fmt --check",
+    "build": "bun build src/index.ts --outdir dist --target bun",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  },
+  "dependencies": {
+    "@amaranthic/hernex": "0.9.4",
+    "discord.js": "14.28.1"
+  }
+}
