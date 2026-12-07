@@ -140,6 +140,24 @@ export async function handle_command(
     };
   }
 
+  if (name === "context") {
+    const info = await engine.get_context_info();
+    const reasoning =
+      info.usage.reasoningTokens !== undefined && info.usage.reasoningTokens > 0
+        ? ` | **Reasoning:** ${info.usage.reasoningTokens}`
+        : "";
+    const lines = [
+      `**Model:** \`${info.model}\` | **Effort:** \`${info.effort}\``,
+      `**Context:** ${info.user_messages} user | ${info.assistant_messages} assistant | ${info.tool_calls} tool calls | ${info.total_messages} total`,
+      `**Tokens (active thread):** ${info.usage.totalTokens} total (${info.usage.promptTokens} in / ${info.usage.completionTokens} out)${reasoning}`,
+    ];
+    return {
+      handled: true,
+      ignored: false,
+      reply: lines.join("\n"),
+    };
+  }
+
   return {
     handled: true,
     ignored: false,

@@ -5,6 +5,7 @@ export {
   resolve_thread_home_dir,
 } from "./ned_engine.ts";
 export type {
+  ned_context_info,
   ned_engine_options,
   ned_engine_status,
   ned_turn_callbacks,

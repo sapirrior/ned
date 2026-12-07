@@ -91,6 +91,16 @@ export interface ned_turn_callbacks {
   readonly on_react?: react_sender;
 }
 
+export interface ned_context_info {
+  readonly model: string;
+  readonly effort: AgentReasoningLevel;
+  readonly user_messages: number;
+  readonly assistant_messages: number;
+  readonly tool_calls: number;
+  readonly total_messages: number;
+  readonly usage: StepTokenUsage;
+}
+
 export const main_thread_id = "main";
 
 export function resolve_thread_home_dir(home_dir: string): string {
@@ -325,6 +335,44 @@ export class ned_engine {
       reasoning: this.current_effort,
     });
     this.engine = this.create_agent_engine([], 0);
+  }
+
+  async get_context_info(): Promise<ned_context_info> {
+    const thread_meta = await this.threads.getThread(main_thread_id);
+    let user_messages = 0;
+    let assistant_messages = 0;
+    let tool_calls = 0;
+
+    for (const msg of this.engine.messages) {
+      if (msg.role === "user") {
+        user_messages++;
+      } else if (msg.role === "assistant") {
+        assistant_messages++;
+        if (Array.isArray(msg.content)) {
+          for (const part of msg.content) {
+            if (part.type === "tool-call") {
+              tool_calls++;
+            }
+          }
+        }
+      }
+    }
+
+    const usage: StepTokenUsage = thread_meta?.usage ?? {
+      promptTokens: 0,
+      completionTokens: 0,
+      totalTokens: 0,
+    };
+
+    return {
+      model: this.current_model,
+      effort: this.current_effort,
+      user_messages,
+      assistant_messages,
+      tool_calls,
+      total_messages: this.engine.messages.length,
+      usage,
+    };
   }
 
   get_status(): ned_engine_status {
