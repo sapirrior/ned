@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@amaranthic/hernex": "0.9.4",
-    "discord.js": "14.28.1"
+    "discord.js": "14.28.1",
+    "zod": "4.6.7"
   }
 }
