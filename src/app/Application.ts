@@ -151,11 +151,14 @@ export class Application {
       }
 
       if (this.bot) {
-        await this.bot.stop().catch((err) => {
-          logger.error("Failed to stop Discord bot cleanly", err, {
-            subsystem: "app",
-          });
-        });
+        await Promise.race([
+          this.bot.stop().catch((err) => {
+            logger.error("Failed to stop Discord bot cleanly", err, {
+              subsystem: "app",
+            });
+          }),
+          Bun.sleep(3000),
+        ]);
         logger.info("Discord client destroyed", { subsystem: "app" });
       }
 
