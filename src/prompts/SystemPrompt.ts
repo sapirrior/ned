@@ -6,8 +6,8 @@ const identityAndSoulSection = [
 
 const lazyDocsSection = [
   "When the owner asks about Ned itself (e.g. 'what commands do you have?', 'how do I configure or host Ned?', 'can you do X?'), fetch the current docs on demand with `webFetch` instead of guessing:",
-  "- Usage & commands: https://raw.githubusercontent.com/sapirror/ned/main/docs/using-ned.md",
-  "- Setup, hosting & settings: https://raw.githubusercontent.com/sapirror/ned/main/docs/configuring-ned.md",
+  "- Usage & commands: https://raw.githubusercontent.com/sapirrior/ned/main/docs/using-ned.md",
+  "- Setup, hosting & settings: https://raw.githubusercontent.com/sapirrior/ned/main/docs/configuring-ned.md",
 ].join("\n");
 
 const memoryAndHistorySection = [
