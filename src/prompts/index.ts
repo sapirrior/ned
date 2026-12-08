@@ -1,2 +1,6 @@
-export { escapeXmlText, formatPreTurnContext } from "./PromptBuilder.ts";
+export {
+  escapeXmlText,
+  formatInjectedContextXml,
+  formatPreTurnContext,
+} from "./PromptBuilder.ts";
 export { buildSystemPrompt } from "./SystemPrompt.ts";

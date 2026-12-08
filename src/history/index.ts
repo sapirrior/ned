@@ -9,5 +9,6 @@ export type {
   HistoryReadOptions,
   HistoryRole,
   HistorySearchResult,
+  HistorySource,
   HistoryStoreOptions,
 } from "./HistoryStore.ts";

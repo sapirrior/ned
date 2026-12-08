@@ -18,7 +18,7 @@ import {
   defaultCommandPrefix,
   resolveDiscordToken,
 } from "../constants/index.ts";
-import type { TurnDispatcher } from "../engine/index.ts";
+import type { NedTurnCallbacks, TurnCoordinator } from "../engine/index.ts";
 import { logger } from "../logger/index.ts";
 import {
   findBestMessageMatch,
@@ -30,7 +30,7 @@ export interface DiscordBotOptions {
   readonly token?: string;
   readonly masterId: string;
   readonly commandPrefix?: string;
-  readonly engine: TurnDispatcher;
+  readonly coordinator: TurnCoordinator;
 }
 
 const initialGreeting = "Hello sir! I am Ned, your personal assistant. 👋";
@@ -88,13 +88,13 @@ export class NedDiscordBot {
   private readonly token: string;
   private readonly masterId: string;
   private readonly commandPrefix: string;
-  private readonly engine: TurnDispatcher;
+  private readonly coordinator: TurnCoordinator;
 
   constructor(options: DiscordBotOptions) {
     this.token = resolveDiscordToken(options.token);
     this.masterId = options.masterId.trim();
     this.commandPrefix = options.commandPrefix ?? defaultCommandPrefix;
-    this.engine = options.engine;
+    this.coordinator = options.coordinator;
 
     if (!this.token) {
       throw new Error("Missing NED_DISCORD_TOKEN.");
@@ -143,7 +143,7 @@ export class NedDiscordBot {
     logger.attachClient(readyClient);
     logger.log(`Ned connected as ${readyClient.user.tag}.`);
 
-    const status = this.engine.getStatus();
+    const status = this.coordinator.getStatus();
     if (status.turnCount === 0 && status.historyCount === 0) {
       try {
         const master = await readyClient.users.fetch(this.masterId);
@@ -166,7 +166,7 @@ export class NedDiscordBot {
     if (isCommandMessage(content, this.commandPrefix)) {
       const result = await handleCommand(
         content,
-        this.engine,
+        this.coordinator,
         this.commandPrefix,
       );
       if (!result.ignored && result.reply) {
@@ -175,11 +175,21 @@ export class NedDiscordBot {
       return;
     }
 
-    if (this.engine.isBusy) {
-      return;
+    const startedTyping = this.coordinator.phase === "idle";
+    const typingTimer = startedTyping ? this.startTypingLoop(dmChannel) : null;
+    try {
+      await this.coordinator.submitOwnerMessage({
+        prompt: content,
+        messageId: message.id,
+        callbacks: this.createTurnCallbacks(dmChannel),
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      logger.error("Turn execution failed", err);
+      await sendDmText(dmChannel, `Error: ${msg}`).catch(() => {});
+    } finally {
+      if (typingTimer) clearInterval(typingTimer);
     }
-
-    await this.executeTurnToDm(dmChannel, content, message.id);
   }
 
   private async onReactionAdd(
@@ -198,7 +208,6 @@ export class NedDiscordBot {
         : resolvedReaction.message;
 
       if (resolvedMessage.channel.type !== ChannelType.DM) return;
-      if (this.engine.isBusy) return;
 
       const emoji = resolvedReaction.emoji.toString();
       const preview = truncatePreview(resolvedMessage.content);
@@ -206,49 +215,57 @@ export class NedDiscordBot {
         `[Reaction event] The user reacted with "${emoji}" to message ` +
         `(discord_message_id: ${resolvedMessage.id}): "${preview}"`;
 
-      await this.executeTurnToDm(resolvedMessage.channel, hiddenPrompt);
+      const startedTyping = this.coordinator.phase === "idle";
+      const typingTimer = startedTyping
+        ? this.startTypingLoop(resolvedMessage.channel)
+        : null;
+      try {
+        await this.coordinator.submitOwnerReaction({
+          prompt: hiddenPrompt,
+          preview,
+          messageId: resolvedMessage.id,
+          emoji,
+          ownerId: user.id,
+          callbacks: this.createTurnCallbacks(resolvedMessage.channel),
+        });
+      } finally {
+        if (typingTimer) clearInterval(typingTimer);
+      }
     } catch (err) {
       logger.error("Failed to handle DM reaction", err);
     }
   }
 
-  private async executeTurnToDm(
+  private startTypingLoop(
     dmChannel: DMChannel | PartialDMChannel,
-    prompt: string,
-    userDiscordMessageId?: string,
-  ): Promise<void> {
-    await dmChannel.sendTyping().catch(() => {});
-    const typingTimer = setInterval(() => {
+  ): ReturnType<typeof setInterval> {
+    void dmChannel.sendTyping().catch(() => {});
+    return setInterval(() => {
       void dmChannel.sendTyping().catch(() => {});
     }, 8000);
+  }
 
-    try {
-      await this.engine.runTurn(prompt, {
-        userDiscordMessageId,
-        onMessage: async (text) => {
-          return await sendDmText(dmChannel, text);
-        },
-        onArtifact: async ({ filename, content: fileContent, caption }) => {
-          const attachment = new AttachmentBuilder(
-            Buffer.from(fileContent, "utf8"),
-            { name: filename },
-          );
-          await dmChannel.send({
-            content: caption || undefined,
-            files: [attachment],
-          });
-        },
-        onReact: async (payload: ReactPayload): Promise<ReactResult> => {
-          return await this.reactToDmMessage(dmChannel, payload);
-        },
-      });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      logger.error("Turn execution failed", err);
-      await sendDmText(dmChannel, `Error: ${msg}`).catch(() => {});
-    } finally {
-      clearInterval(typingTimer);
-    }
+  private createTurnCallbacks(
+    dmChannel: DMChannel | PartialDMChannel,
+  ): NedTurnCallbacks {
+    return {
+      onMessage: async (text) => {
+        return await sendDmText(dmChannel, text);
+      },
+      onArtifact: async ({ filename, content: fileContent, caption }) => {
+        const attachment = new AttachmentBuilder(
+          Buffer.from(fileContent, "utf8"),
+          { name: filename },
+        );
+        await dmChannel.send({
+          content: caption || undefined,
+          files: [attachment],
+        });
+      },
+      onReact: async (payload: ReactPayload): Promise<ReactResult> => {
+        return await this.reactToDmMessage(dmChannel, payload);
+      },
+    };
   }
 
   private async reactToDmMessage(

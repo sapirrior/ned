@@ -1,7 +1,11 @@
 import { chmod, mkdir } from "node:fs/promises";
 import { resolveHomeDir } from "../constants/index.ts";
 import { createDiscordBot, type NedDiscordBot } from "../discord/index.ts";
-import { createNedEngine, type NedEngine } from "../engine/index.ts";
+import {
+  createNedEngine,
+  type NedEngine,
+  TurnCoordinator,
+} from "../engine/index.ts";
 import { logger } from "../logger/index.ts";
 import { createSettingsStore, type SettingsStore } from "../settings/index.ts";
 
@@ -17,6 +21,7 @@ export class Application {
   private readonly masterId?: string;
   private settingsStore: SettingsStore | undefined;
   private engine: NedEngine | undefined;
+  private coordinator: TurnCoordinator | undefined;
   private bot: NedDiscordBot | undefined;
   private shutdownPromise: Promise<void> | undefined;
   private shuttingDown = false;
@@ -48,8 +53,14 @@ export class Application {
       homeDir: this.homeDir,
       settingsStore: this.settingsStore,
     });
-    this.bot = createDiscordBot({
+    this.coordinator = new TurnCoordinator({
       engine: this.engine,
+      maxMessageChars: settings.pending_message_char_limit,
+      maxPendingItems: settings.pending_context_max_items,
+      maxPendingChars: settings.pending_context_max_chars,
+    });
+    this.bot = createDiscordBot({
+      coordinator: this.coordinator,
       token: this.token,
       masterId: ownerId,
       commandPrefix: settings.command_prefix,
@@ -66,7 +77,9 @@ export class Application {
     this.shutdownPromise = (async () => {
       logger.log(reason);
 
-      if (this.engine) {
+      if (this.coordinator) {
+        this.coordinator.markShuttingDown(reason);
+      } else if (this.engine) {
         this.engine.abort(reason);
       }
 

@@ -2,11 +2,13 @@ import { Database } from "bun:sqlite";
 import { resolveHomeDir } from "../constants/index.ts";
 
 export type HistoryRole = "user" | "assistant" | "tool_call" | "tool_result";
+export type HistorySource = "turn" | "tool_context" | "task";
 
 export interface HistoryEntryInput {
   readonly role: HistoryRole;
   readonly content: string;
   readonly discordMessageId?: string | null;
+  readonly source?: HistorySource;
 }
 
 export interface HistoryMessage {
@@ -14,6 +16,7 @@ export interface HistoryMessage {
   readonly role: HistoryRole;
   readonly content: string;
   readonly discord_message_id: string | null;
+  readonly source: HistorySource;
   readonly created_at: string;
 }
 
@@ -64,6 +67,7 @@ export class HistoryStore {
         role TEXT NOT NULL CHECK(role IN ('user', 'assistant', 'tool_call', 'tool_result')),
         content TEXT NOT NULL,
         discord_message_id TEXT,
+        source TEXT NOT NULL DEFAULT 'turn' CHECK(source IN ('turn', 'tool_context', 'task')),
         created_at TEXT NOT NULL
       );
     `);
@@ -100,15 +104,16 @@ export class HistoryStore {
     role: HistoryRole,
     content: string,
     discordMessageId: string | null = null,
+    source: HistorySource = "turn",
   ): HistoryMessage {
     const createdAt = new Date().toISOString();
     const stmt = this.db.prepare<
       { id: number },
-      [HistoryRole, string, string | null, string]
+      [HistoryRole, string, string | null, HistorySource, string]
     >(
-      "INSERT INTO messages (role, content, discord_message_id, created_at) VALUES (?, ?, ?, ?) RETURNING id;",
+      "INSERT INTO messages (role, content, discord_message_id, source, created_at) VALUES (?, ?, ?, ?, ?) RETURNING id;",
     );
-    const row = stmt.get(role, content, discordMessageId, createdAt);
+    const row = stmt.get(role, content, discordMessageId, source, createdAt);
     if (!row) {
       throw new Error("Failed to insert message into history.db");
     }
@@ -117,6 +122,7 @@ export class HistoryStore {
       role,
       content,
       discord_message_id: discordMessageId,
+      source,
       created_at: createdAt,
     };
   }
@@ -133,6 +139,7 @@ export class HistoryStore {
             entry.role,
             entry.content,
             entry.discordMessageId ?? null,
+            entry.source ?? "turn",
           ),
         );
       }
@@ -170,6 +177,7 @@ export class HistoryStore {
           m.role,
           m.content,
           m.discord_message_id,
+          m.source,
           m.created_at,
           snippet(messages_fts, 0, '[', ']', '...', 16) AS snippet
         FROM messages_fts
@@ -185,7 +193,7 @@ export class HistoryStore {
     if (!trimmed) return [];
 
     const likeStmt = this.db.prepare<HistoryMessage, [string, number]>(`
-      SELECT id, role, content, discord_message_id, created_at
+      SELECT id, role, content, discord_message_id, source, created_at
       FROM messages
       WHERE content LIKE ?
       ORDER BY id DESC
@@ -210,7 +218,7 @@ export class HistoryStore {
       return this.db
         .prepare<HistoryMessage, [number, number, number]>(
           `
-          SELECT id, role, content, discord_message_id, created_at
+          SELECT id, role, content, discord_message_id, source, created_at
           FROM messages
           WHERE id BETWEEN ? AND ?
           ORDER BY id ASC
@@ -226,7 +234,7 @@ export class HistoryStore {
       return this.db
         .prepare<HistoryMessage, [number, number, number]>(
           `
-          SELECT id, role, content, discord_message_id, created_at
+          SELECT id, role, content, discord_message_id, source, created_at
           FROM messages
           WHERE id BETWEEN ? AND ?
           ORDER BY id ASC
@@ -239,7 +247,7 @@ export class HistoryStore {
     const rows = this.db
       .prepare<HistoryMessage, [number]>(
         `
-        SELECT id, role, content, discord_message_id, created_at
+        SELECT id, role, content, discord_message_id, source, created_at
         FROM messages
         ORDER BY id DESC
         LIMIT ?;

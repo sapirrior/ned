@@ -18,6 +18,7 @@ import {
 import {
   createHistoryStore,
   type HistoryEntryInput,
+  type HistorySource,
   type HistoryStore,
 } from "../history/index.ts";
 import { logger } from "../logger/index.ts";
@@ -30,6 +31,7 @@ import {
   readAllMemories,
 } from "../tools/index.ts";
 import { createNedToolRegistry } from "./NedToolRegistry.ts";
+import type { PendingContextItem } from "./PendingContextInbox.ts";
 import { type ProviderConfigMap, resolveModelAndAuth } from "./ProviderAuth.ts";
 
 export interface NedEngineOptions {
@@ -70,11 +72,20 @@ export interface NedTurnResult {
   readonly savedToHistory: boolean;
 }
 
+export interface PostToolContextDrain {
+  readonly items: readonly PendingContextItem[];
+  readonly additionalContext: string;
+}
+
 export interface NedTurnCallbacks {
   readonly userDiscordMessageId?: string;
+  readonly historySource?: HistorySource;
   readonly onMessage?: (text: string) => Promise<string | void> | string | void;
   readonly onArtifact?: ArtifactSender;
   readonly onReact?: ReactSender;
+  readonly onToolStarted?: (callId: string) => void;
+  readonly onToolFinished?: (callId: string) => void;
+  readonly onDrainPostToolContext?: () => PostToolContextDrain | undefined;
 }
 
 export interface NedContextInfo {
@@ -130,6 +141,9 @@ export class NedEngine implements TurnDispatcher {
   private running = false;
   private activeArtifactSender: ArtifactSender | undefined;
   private activeReactSender: ReactSender | undefined;
+  private activePostToolDrainer:
+    (() => PostToolContextDrain | undefined) | undefined;
+  private pendingInjectedHistoryItems: readonly PendingContextItem[] = [];
 
   constructor(options: NedEngineOptions = {}) {
     this.homeDir = options.homeDir ?? resolveHomeDir();
@@ -213,6 +227,16 @@ export class NedEngine implements TurnDispatcher {
                 userLimit: this.userLimit,
                 memoryLimit: this.memoryLimit,
               }),
+            };
+          },
+          onPostTool: async () => {
+            const drained = this.activePostToolDrainer?.();
+            if (!drained || drained.items.length === 0) {
+              return undefined;
+            }
+            this.pendingInjectedHistoryItems = drained.items;
+            return {
+              additionalContext: drained.additionalContext,
             };
           },
           onError: (context) => {
@@ -365,6 +389,8 @@ export class NedEngine implements TurnDispatcher {
     this.running = true;
     this.activeArtifactSender = callbacks.onArtifact;
     this.activeReactSender = callbacks.onReact;
+    this.activePostToolDrainer = callbacks.onDrainPostToolContext;
+    this.pendingInjectedHistoryItems = [];
     let assistantText = "";
     let pendingText = "";
     let finishReason: TurnFinishReason = "error";
@@ -375,6 +401,7 @@ export class NedEngine implements TurnDispatcher {
         role: "user",
         content: userPrompt,
         discordMessageId: callbacks.userDiscordMessageId ?? null,
+        source: callbacks.historySource ?? "turn",
       },
     ];
 
@@ -424,6 +451,8 @@ export class NedEngine implements TurnDispatcher {
               parameters: event.parameters,
             }),
           });
+        } else if (event.type === "toolExecutionStarted") {
+          callbacks.onToolStarted?.(event.callId);
         } else if (event.type === "toolExecutionFinished") {
           turnEntries.push({
             role: "tool_result",
@@ -434,6 +463,21 @@ export class NedEngine implements TurnDispatcher {
               result: event.result,
             }),
           });
+          if (this.pendingInjectedHistoryItems.length > 0) {
+            for (const item of this.pendingInjectedHistoryItems) {
+              turnEntries.push({
+                role: "user",
+                content:
+                  item.kind === "owner_reaction"
+                    ? `[Reaction ${item.emoji ?? ""}] ${item.text}`
+                    : item.text,
+                discordMessageId: item.messageId,
+                source: "tool_context",
+              });
+            }
+            this.pendingInjectedHistoryItems = [];
+          }
+          callbacks.onToolFinished?.(event.callId);
         } else if (event.type === "error" && event.isFatal) {
           hadFatalError = true;
         } else if (event.type === "turnFinished") {
@@ -469,6 +513,8 @@ export class NedEngine implements TurnDispatcher {
     } finally {
       this.activeArtifactSender = undefined;
       this.activeReactSender = undefined;
+      this.activePostToolDrainer = undefined;
+      this.pendingInjectedHistoryItems = [];
       this.running = false;
     }
   }
