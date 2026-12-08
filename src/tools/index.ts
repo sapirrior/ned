@@ -40,6 +40,14 @@ export type {
   MemoryToolOptions,
   MemoryToolOutput,
 } from "./MemoryTool.ts";
+export { createTaskTool, taskToolInputSchema } from "./TaskTool.ts";
+export type {
+  TaskToolInput,
+  TaskToolOptions,
+  TaskToolOutput,
+} from "./TaskTool.ts";
+export { createTimeTool, timeToolInputSchema } from "./TimeTool.ts";
+export type { TimeToolInput, TimeToolOutput } from "./TimeTool.ts";
 export {
   createWorkspaceTool,
   workspaceToolInputSchema,

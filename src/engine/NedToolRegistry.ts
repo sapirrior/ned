@@ -4,6 +4,7 @@ import {
   ToolRegistry,
 } from "@amaranthic/hernex";
 import type { HistoryStore } from "../history/index.ts";
+import type { TaskStore } from "../tasks/index.ts";
 import {
   type ArtifactPayload,
   type ArtifactSender,
@@ -11,6 +12,8 @@ import {
   createHistoryTool,
   createMemoryTool,
   createReactTool,
+  createTaskTool,
+  createTimeTool,
   createWorkspaceTool,
   type ReactPayload,
   type ReactSender,
@@ -22,7 +25,9 @@ export interface NedToolRegistryDependencies {
   readonly memoryLimit: number;
   readonly userLimit: number;
   readonly maxUploadBytes?: number;
+  readonly minimumTaskIntervalMinutes?: number;
   readonly historyStore?: HistoryStore;
+  readonly taskStore?: TaskStore;
   readonly workspaceService: WorkspaceService;
   readonly getArtifactSender: () => ArtifactSender | undefined;
   readonly getReactSender: () => ReactSender | undefined;
@@ -45,6 +50,17 @@ export function createNedToolRegistry(
 
   if (deps.historyStore) {
     registry.register(createHistoryTool(deps.historyStore));
+  }
+
+  registry.register(createTimeTool());
+
+  if (deps.taskStore) {
+    registry.register(
+      createTaskTool({
+        store: deps.taskStore,
+        minimumIntervalMinutes: deps.minimumTaskIntervalMinutes,
+      }),
+    );
   }
 
   registry.register(createWorkspaceTool(deps.workspaceService));

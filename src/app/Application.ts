@@ -8,6 +8,11 @@ import {
 } from "../engine/index.ts";
 import { logger } from "../logger/index.ts";
 import { createSettingsStore, type SettingsStore } from "../settings/index.ts";
+import {
+  createTaskStore,
+  TaskManager,
+  type TaskStore,
+} from "../tasks/index.ts";
 import { UploadService, WorkspaceService } from "../workspace/index.ts";
 
 export interface ApplicationOptions {
@@ -21,6 +26,8 @@ export class Application {
   private readonly token?: string;
   private readonly masterId?: string;
   private settingsStore: SettingsStore | undefined;
+  private taskStore: TaskStore | undefined;
+  private taskManager: TaskManager | undefined;
   private engine: NedEngine | undefined;
   private coordinator: TurnCoordinator | undefined;
   private bot: NedDiscordBot | undefined;
@@ -57,9 +64,15 @@ export class Application {
       maxUploadBytes: settings.workspace_max_upload_bytes,
     });
 
+    this.taskStore = await createTaskStore({
+      homeDir: this.homeDir,
+      maxTasks: settings.max_tasks,
+    });
+
     this.engine = await createNedEngine({
       homeDir: this.homeDir,
       settingsStore: this.settingsStore,
+      taskStore: this.taskStore,
       workspaceService,
     });
     this.coordinator = new TurnCoordinator({
@@ -68,12 +81,24 @@ export class Application {
       maxPendingItems: settings.pending_context_max_items,
       maxPendingChars: settings.pending_context_max_chars,
     });
+    this.taskManager = new TaskManager({
+      store: this.taskStore,
+      coordinator: this.coordinator,
+      getTurnCallbacks: () => this.bot?.getOwnerDmTurnCallbacks(),
+      pollIntervalMs: settings.task_poll_interval_ms,
+      minimumIntervalMinutes: settings.task_minimum_interval_minutes,
+    });
     this.bot = createDiscordBot({
       coordinator: this.coordinator,
       token: this.token,
       masterId: ownerId,
       commandPrefix: settings.command_prefix,
       uploadService,
+      onReady: () => {
+        if (!this.shuttingDown) {
+          this.taskManager?.start();
+        }
+      },
     });
     await this.bot.start();
   }
@@ -86,6 +111,10 @@ export class Application {
     this.shuttingDown = true;
     this.shutdownPromise = (async () => {
       logger.log(reason, { subsystem: "app" });
+
+      if (this.taskManager) {
+        this.taskManager.stop();
+      }
 
       if (this.coordinator) {
         this.coordinator.markShuttingDown(reason);

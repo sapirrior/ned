@@ -26,6 +26,7 @@ import {
 import { logger } from "../logger/index.ts";
 import { buildSystemPrompt, formatPreTurnContext } from "../prompts/index.ts";
 import { createSettingsStore, type SettingsStore } from "../settings/index.ts";
+import type { TaskStore } from "../tasks/index.ts";
 import {
   type ArtifactSender,
   ensureMemoryFiles,
@@ -49,6 +50,7 @@ export interface NedEngineOptions {
   readonly historyStore?: HistoryStore;
   readonly settingsStore?: SettingsStore;
   readonly threadStore?: FileThreadStore;
+  readonly taskStore?: TaskStore;
   readonly workspaceService?: WorkspaceService;
   readonly initialMessages?: readonly ModelMessage[];
   readonly initialTurnCount?: number;
@@ -202,7 +204,9 @@ export class NedEngine implements TurnDispatcher {
       memoryLimit: this.memoryLimit,
       userLimit: this.userLimit,
       maxUploadBytes: persisted?.workspace_max_upload_bytes,
+      minimumTaskIntervalMinutes: persisted?.task_minimum_interval_minutes,
       historyStore: this.history,
+      taskStore: options.taskStore,
       workspaceService: this.workspace,
       getArtifactSender: () => this.activeArtifactSender,
       getReactSender: () => this.activeReactSender,

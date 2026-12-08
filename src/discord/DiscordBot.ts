@@ -41,6 +41,7 @@ export interface DiscordBotOptions {
   readonly coordinator: TurnCoordinator;
   readonly sender?: DiscordMessageSender;
   readonly uploadService?: UploadService;
+  readonly onReady?: () => void | Promise<void>;
 }
 
 const initialGreeting = "Hello sir! I am Ned, your personal assistant. 👋";
@@ -61,6 +62,8 @@ export class NedDiscordBot {
   private readonly coordinator: TurnCoordinator;
   private readonly sender: DiscordMessageSender;
   private readonly uploadService: UploadService | undefined;
+  private readonly onReadyCallback: (() => void | Promise<void>) | undefined;
+  private ownerDmChannel: DMChannel | undefined;
   private greetingSent = false;
 
   constructor(options: DiscordBotOptions) {
@@ -70,6 +73,7 @@ export class NedDiscordBot {
     this.coordinator = options.coordinator;
     this.sender = options.sender ?? new DiscordMessageSender();
     this.uploadService = options.uploadService;
+    this.onReadyCallback = options.onReady;
 
     if (!this.token) {
       throw new Error("Missing NED_DISCORD_TOKEN.");
@@ -143,23 +147,37 @@ export class NedDiscordBot {
       subsystem: "discord",
     });
 
-    if (this.greetingSent) return;
-    const status = this.coordinator.getStatus();
-    if (status.turnCount === 0 && status.historyCount === 0) {
-      this.greetingSent = true;
-      try {
-        const master = await readyClient.users.fetch(this.masterId);
-        await master.send({
-          content: initialGreeting,
-          allowedMentions: { parse: [] },
-        });
-      } catch (err) {
-        this.greetingSent = false;
-        logger.error("Failed to send initial greeting", err, {
-          subsystem: "discord",
-        });
+    try {
+      const master = await readyClient.users.fetch(this.masterId);
+      this.ownerDmChannel = await master.createDM();
+
+      if (!this.greetingSent) {
+        const status = this.coordinator.getStatus();
+        if (status.turnCount === 0 && status.historyCount === 0) {
+          this.greetingSent = true;
+          await this.ownerDmChannel.send({
+            content: initialGreeting,
+            allowedMentions: { parse: [] },
+          });
+        }
       }
+    } catch (err) {
+      this.greetingSent = false;
+      logger.error("Failed to initialize owner DM channel on ready", err, {
+        subsystem: "discord",
+      });
     }
+
+    if (this.onReadyCallback) {
+      await this.onReadyCallback();
+    }
+  }
+
+  getOwnerDmTurnCallbacks(): NedTurnCallbacks | undefined {
+    if (!this.client.isReady() || !this.ownerDmChannel) {
+      return undefined;
+    }
+    return this.createTurnCallbacks(this.ownerDmChannel);
   }
 
   private async onMessage(message: Message): Promise<void> {
