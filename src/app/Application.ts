@@ -44,11 +44,6 @@ export class Application {
     const settings = this.settingsStore.getSettings();
     const ownerId = this.masterId ?? settings.owner_id;
 
-    logger.configure({
-      masterId: ownerId,
-      color: settings.embed_color,
-    });
-
     this.engine = await createNedEngine({
       homeDir: this.homeDir,
       settingsStore: this.settingsStore,

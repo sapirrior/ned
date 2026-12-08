@@ -77,10 +77,21 @@ export interface PostToolContextDrain {
   readonly additionalContext: string;
 }
 
+export interface SentMessageChunk {
+  readonly id: string;
+  readonly text: string;
+}
+
 export interface NedTurnCallbacks {
   readonly userDiscordMessageId?: string;
   readonly historySource?: HistorySource;
-  readonly onMessage?: (text: string) => Promise<string | void> | string | void;
+  readonly onMessage?: (
+    text: string,
+  ) =>
+    | Promise<readonly SentMessageChunk[] | string | void>
+    | readonly SentMessageChunk[]
+    | string
+    | void;
   readonly onArtifact?: ArtifactSender;
   readonly onReact?: ReactSender;
   readonly onToolStarted?: (callId: string) => void;
@@ -112,7 +123,13 @@ export interface TurnDispatcher {
   runTurn(
     userPrompt: string,
     callbacksOrOnMessage?:
-      | ((text: string) => Promise<string | void> | string | void)
+      | ((
+          text: string,
+        ) =>
+          | Promise<readonly SentMessageChunk[] | string | void>
+          | readonly SentMessageChunk[]
+          | string
+          | void)
       | NedTurnCallbacks,
   ): Promise<NedTurnResult>;
 }
@@ -243,6 +260,7 @@ export class NedEngine implements TurnDispatcher {
             logger.error(
               `Engine error (${context.origin}, turn ${context.turnIndex})`,
               context.error,
+              { subsystem: "engine" },
             );
           },
         },
@@ -369,7 +387,13 @@ export class NedEngine implements TurnDispatcher {
   async runTurn(
     userPrompt: string,
     callbacksOrOnMessage?:
-      | ((text: string) => Promise<string | void> | string | void)
+      | ((
+          text: string,
+        ) =>
+          | Promise<readonly SentMessageChunk[] | string | void>
+          | readonly SentMessageChunk[]
+          | string
+          | void)
       | NedTurnCallbacks,
   ): Promise<NedTurnResult> {
     if (this.running) {
@@ -412,17 +436,31 @@ export class NedEngine implements TurnDispatcher {
       }
       const chunk = pendingText;
       pendingText = "";
-      let discordMessageId: string | null = null;
       if (callbacks.onMessage) {
-        const sentId = await callbacks.onMessage(chunk);
-        if (typeof sentId === "string" && sentId.trim()) {
-          discordMessageId = sentId.trim();
+        const sent = await callbacks.onMessage(chunk);
+        if (Array.isArray(sent) && sent.length > 0) {
+          for (const item of sent) {
+            turnEntries.push({
+              role: "assistant",
+              content: item.text,
+              discordMessageId: item.id,
+            });
+          }
+          return;
+        }
+        if (typeof sent === "string" && sent.trim()) {
+          turnEntries.push({
+            role: "assistant",
+            content: chunk,
+            discordMessageId: sent.trim(),
+          });
+          return;
         }
       }
       turnEntries.push({
         role: "assistant",
         content: chunk,
-        discordMessageId,
+        discordMessageId: null,
       });
     };
 
@@ -443,6 +481,10 @@ export class NedEngine implements TurnDispatcher {
         await flushPending();
 
         if (event.type === "toolCallProposed") {
+          logger.info(`Tool proposed: ${event.toolName}`, {
+            subsystem: "tool",
+            callId: event.callId,
+          });
           turnEntries.push({
             role: "tool_call",
             content: JSON.stringify({
@@ -452,8 +494,18 @@ export class NedEngine implements TurnDispatcher {
             }),
           });
         } else if (event.type === "toolExecutionStarted") {
+          logger.info(`Tool started: ${event.toolName}`, {
+            subsystem: "tool",
+            callId: event.callId,
+          });
           callbacks.onToolStarted?.(event.callId);
         } else if (event.type === "toolExecutionFinished") {
+          logger.info(`Tool finished: ${event.toolName}`, {
+            subsystem: "tool",
+            callId: event.callId,
+            durationMs: event.durationMs,
+            isError: event.isError,
+          });
           turnEntries.push({
             role: "tool_result",
             content: JSON.stringify({
@@ -479,10 +531,17 @@ export class NedEngine implements TurnDispatcher {
           }
           callbacks.onToolFinished?.(event.callId);
         } else if (event.type === "error" && event.isFatal) {
+          logger.error(`Fatal engine event (${event.origin})`, event.error, {
+            subsystem: "engine",
+          });
           hadFatalError = true;
         } else if (event.type === "turnFinished") {
           finishReason = event.finishReason;
           usage = event.totalUsage;
+          logger.info(`Turn finished (${event.finishReason})`, {
+            subsystem: "engine",
+            totalTokens: event.totalUsage?.totalTokens,
+          });
         }
       }
 

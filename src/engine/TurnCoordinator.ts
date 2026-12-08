@@ -8,6 +8,7 @@ import type {
   NedTurnCallbacks,
   NedTurnResult,
   ResolvedProviderCheck,
+  SentMessageChunk,
   TurnDispatcher,
 } from "./NedEngine.ts";
 import {
@@ -132,7 +133,13 @@ export class TurnCoordinator implements TurnDispatcher {
   async runTurn(
     userPrompt: string,
     callbacksOrOnMessage?:
-      | ((text: string) => Promise<string | void> | string | void)
+      | ((
+          text: string,
+        ) =>
+          | Promise<readonly SentMessageChunk[] | string | void>
+          | readonly SentMessageChunk[]
+          | string
+          | void)
       | NedTurnCallbacks,
     trigger: TurnTrigger = "owner_message",
     historySource: HistorySource = "turn",

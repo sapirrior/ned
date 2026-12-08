@@ -14,6 +14,7 @@ export type {
   NedTurnResult,
   PostToolContextDrain,
   ResolvedProviderCheck,
+  SentMessageChunk,
   TurnDispatcher,
 } from "./NedEngine.ts";
 export {

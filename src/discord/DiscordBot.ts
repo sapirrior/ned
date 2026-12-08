@@ -25,12 +25,17 @@ import {
   type ReactPayload,
   type ReactResult,
 } from "../tools/index.ts";
+import {
+  DiscordMessageSender,
+  OutboundTurnQueue,
+} from "./DiscordMessageSender.ts";
 
 export interface DiscordBotOptions {
   readonly token?: string;
   readonly masterId: string;
   readonly commandPrefix?: string;
   readonly coordinator: TurnCoordinator;
+  readonly sender?: DiscordMessageSender;
 }
 
 const initialGreeting = "Hello sir! I am Ned, your personal assistant. 👋";
@@ -43,58 +48,21 @@ function truncatePreview(text: string, limit = reactionPreviewLimit): string {
   return `${normalized.slice(0, limit - 3)}...`;
 }
 
-function splitMessageChunks(text: string, maxLength = 2000): string[] {
-  if (text.length <= maxLength) return [text];
-
-  const chunks: string[] = [];
-  let remaining = text;
-
-  while (remaining.length > maxLength) {
-    let splitAt = remaining.lastIndexOf("\n", maxLength);
-    if (splitAt <= 0) {
-      splitAt = remaining.lastIndexOf(" ", maxLength);
-    }
-    if (splitAt <= 0) {
-      splitAt = maxLength;
-    }
-
-    chunks.push(remaining.slice(0, splitAt));
-    remaining = remaining.slice(splitAt).trimStart();
-  }
-
-  if (remaining.length > 0) {
-    chunks.push(remaining);
-  }
-
-  return chunks;
-}
-
-async function sendDmText(
-  channel: DMChannel | PartialDMChannel,
-  text: string,
-): Promise<string | undefined> {
-  const trimmed = text.trim();
-  if (!trimmed) return undefined;
-  const sentIds: string[] = [];
-  for (const chunk of splitMessageChunks(trimmed)) {
-    const sent = await channel.send(chunk);
-    sentIds.push(sent.id);
-  }
-  return sentIds.join(",");
-}
-
 export class NedDiscordBot {
   private readonly client: Client;
   private readonly token: string;
   private readonly masterId: string;
   private readonly commandPrefix: string;
   private readonly coordinator: TurnCoordinator;
+  private readonly sender: DiscordMessageSender;
+  private greetingSent = false;
 
   constructor(options: DiscordBotOptions) {
     this.token = resolveDiscordToken(options.token);
     this.masterId = options.masterId.trim();
     this.commandPrefix = options.commandPrefix ?? defaultCommandPrefix;
     this.coordinator = options.coordinator;
+    this.sender = options.sender ?? new DiscordMessageSender();
 
     if (!this.token) {
       throw new Error("Missing NED_DISCORD_TOKEN.");
@@ -107,7 +75,6 @@ export class NedDiscordBot {
       intents: [
         GatewayIntentBits.DirectMessages,
         GatewayIntentBits.DirectMessageReactions,
-        GatewayIntentBits.MessageContent,
       ],
       partials: [Partials.Channel, Partials.Message, Partials.Reaction],
     });
@@ -118,38 +85,72 @@ export class NedDiscordBot {
   private registerEvents(): void {
     this.client.once(Events.ClientReady, (readyClient) => {
       void this.onReady(readyClient).catch((err) => {
-        logger.error("Unhandled error in ClientReady handler", err);
+        logger.error("Unhandled error in ClientReady handler", err, {
+          subsystem: "discord",
+        });
       });
     });
 
     this.client.on(Events.MessageCreate, (message) => {
       void this.onMessage(message).catch((err) => {
-        logger.error("Unhandled error in MessageCreate handler", err);
+        logger.error("Unhandled error in MessageCreate handler", err, {
+          subsystem: "discord",
+        });
       });
     });
 
     this.client.on(Events.MessageReactionAdd, (reaction, user) => {
       void this.onReactionAdd(reaction, user).catch((err) => {
-        logger.error("Unhandled error in MessageReactionAdd handler", err);
+        logger.error("Unhandled error in MessageReactionAdd handler", err, {
+          subsystem: "discord",
+        });
       });
     });
 
     this.client.on(Events.Error, (err) => {
-      logger.error("Discord client error", err);
+      logger.error("Discord client error", err, { subsystem: "discord" });
+    });
+
+    this.client.on(Events.Warn, (warning) => {
+      logger.warn(`Discord client warning: ${warning}`, {
+        subsystem: "discord",
+      });
+    });
+
+    this.client.on(Events.ShardError, (err, shardId) => {
+      logger.error(`Discord shard ${shardId} error`, err, {
+        subsystem: "discord",
+      });
+    });
+
+    this.client.on(Events.ShardDisconnect, (event, shardId) => {
+      logger.warn(
+        `Discord shard ${shardId} disconnected (code ${event.code})`,
+        { subsystem: "discord" },
+      );
     });
   }
 
   private async onReady(readyClient: Client<true>): Promise<void> {
-    logger.attachClient(readyClient);
-    logger.log(`Ned connected as ${readyClient.user.tag}.`);
+    logger.info(`Ned connected as ${readyClient.user.tag}.`, {
+      subsystem: "discord",
+    });
 
+    if (this.greetingSent) return;
     const status = this.coordinator.getStatus();
     if (status.turnCount === 0 && status.historyCount === 0) {
+      this.greetingSent = true;
       try {
         const master = await readyClient.users.fetch(this.masterId);
-        await master.send(initialGreeting);
+        await master.send({
+          content: initialGreeting,
+          allowedMentions: { parse: [] },
+        });
       } catch (err) {
-        logger.error("Failed to send initial greeting", err);
+        this.greetingSent = false;
+        logger.error("Failed to send initial greeting", err, {
+          subsystem: "discord",
+        });
       }
     }
   }
@@ -170,7 +171,7 @@ export class NedDiscordBot {
         this.commandPrefix,
       );
       if (!result.ignored && result.reply) {
-        await sendDmText(dmChannel, result.reply);
+        await this.sender.sendText(dmChannel, result.reply);
       }
       return;
     }
@@ -185,8 +186,8 @@ export class NedDiscordBot {
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      logger.error("Turn execution failed", err);
-      await sendDmText(dmChannel, `Error: ${msg}`).catch(() => {});
+      logger.error("Turn execution failed", err, { subsystem: "discord" });
+      await this.sender.sendText(dmChannel, `Error: ${msg}`).catch(() => {});
     } finally {
       if (typingTimer) clearInterval(typingTimer);
     }
@@ -232,7 +233,9 @@ export class NedDiscordBot {
         if (typingTimer) clearInterval(typingTimer);
       }
     } catch (err) {
-      logger.error("Failed to handle DM reaction", err);
+      logger.error("Failed to handle DM reaction", err, {
+        subsystem: "discord",
+      });
     }
   }
 
@@ -248,18 +251,21 @@ export class NedDiscordBot {
   private createTurnCallbacks(
     dmChannel: DMChannel | PartialDMChannel,
   ): NedTurnCallbacks {
+    const queue = new OutboundTurnQueue();
     return {
       onMessage: async (text) => {
-        return await sendDmText(dmChannel, text);
+        return await queue.enqueue(() => this.sender.sendText(dmChannel, text));
       },
       onArtifact: async ({ filename, content: fileContent, caption }) => {
-        const attachment = new AttachmentBuilder(
-          Buffer.from(fileContent, "utf8"),
-          { name: filename },
-        );
-        await dmChannel.send({
-          content: caption || undefined,
-          files: [attachment],
+        await queue.enqueue(async () => {
+          const attachment = new AttachmentBuilder(
+            Buffer.from(fileContent, "utf8"),
+            { name: filename },
+          );
+          await this.sender.sendAttachment(dmChannel, {
+            content: caption || undefined,
+            files: [attachment],
+          });
         });
       },
       onReact: async (payload: ReactPayload): Promise<ReactResult> => {

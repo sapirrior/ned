@@ -1,72 +1,104 @@
-import { type Client, EmbedBuilder } from "discord.js";
-import { defaultEmbedColor } from "../constants/index.ts";
+export type LogLevel = "debug" | "info" | "warn" | "error";
 
-export type LogLevel = "log" | "warn" | "error";
+export type LogSubsystem =
+  | "app"
+  | "discord"
+  | "engine"
+  | "tool"
+  | "tasks"
+  | "workspace"
+  | "settings"
+  | "history";
 
-export interface LoggerOptions {
-  readonly masterId?: string;
-  readonly color?: number;
-  readonly client?: Client;
+export interface LogMetadata {
+  readonly subsystem?: LogSubsystem;
+  readonly turnId?: string;
+  readonly callId?: string;
+  readonly taskId?: string;
+  readonly messageId?: string;
+  readonly durationMs?: number;
+  readonly [key: string]: string | number | boolean | undefined;
 }
 
-const levelTitles: Record<LogLevel, string> = {
-  log: "Log",
-  warn: "Warning",
-  error: "Error",
-};
+const secretPatterns: readonly RegExp[] = [
+  /(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi,
+  /(Authorization\s*:\s*)(?:Bearer\s+|Bot\s+|Basic\s+)?[^\s,;]+/gi,
+  /\bsk-[A-Za-z0-9_-]{12,}\b/g,
+  /\bAIza[0-9A-Za-z_-]{20,}\b/g,
+  /\bxai-[A-Za-z0-9_-]{12,}\b/g,
+  /\bnvapi-[A-Za-z0-9_-]{12,}\b/g,
+  /([?&](?:api_key|key|token|access_token|secret)=)[^&\s]+/gi,
+];
 
-const maxEmbedDescriptionLength = 4096;
-
-function truncateDescription(text: string): string {
-  if (text.length <= maxEmbedDescriptionLength) return text;
-  return `${text.slice(0, maxEmbedDescriptionLength - 3)}...`;
+export function redactSecrets(input: string): string {
+  let output = input;
+  for (const pattern of secretPatterns) {
+    output = output.replace(pattern, (_match, prefix?: string) =>
+      prefix ? `${prefix}[REDACTED]` : "[REDACTED]",
+    );
+  }
+  return output;
 }
 
-function formatConsoleLine(level: LogLevel, message: string): string {
+function formatMetadata(meta?: LogMetadata): string {
+  if (!meta) return "";
+  const parts: string[] = [];
+  for (const [key, value] of Object.entries(meta)) {
+    if (key === "subsystem" || value === undefined) continue;
+    parts.push(`${key}=${String(value)}`);
+  }
+  return parts.length > 0 ? ` (${parts.join(" ")})` : "";
+}
+
+function formatConsoleLine(
+  level: LogLevel,
+  message: string,
+  meta?: LogMetadata,
+): string {
   const timestamp = new Date().toISOString();
-  return `[${timestamp}] [${level.toUpperCase()}] ${message}`;
+  const category = meta?.subsystem ? ` [${meta.subsystem}]` : "";
+  const suffix = formatMetadata(meta);
+  return `[${timestamp}] [${level.toUpperCase()}]${category} ${redactSecrets(message)}${redactSecrets(suffix)}`;
 }
 
 export class NedLogger {
-  private masterId: string;
-  private color: number;
-  private client: Client | undefined;
+  private minLevel: LogLevel = "info";
 
-  constructor(options: LoggerOptions = {}) {
-    this.masterId = options.masterId ?? "";
-    this.color = options.color ?? defaultEmbedColor;
-    this.client = options.client;
+  configure(options: { minLevel?: LogLevel }): void {
+    if (options.minLevel !== undefined) {
+      this.minLevel = options.minLevel;
+    }
   }
 
-  configure(options: { masterId?: string; color?: number }): void {
-    if (options.masterId !== undefined) this.masterId = options.masterId;
-    if (options.color !== undefined) this.color = options.color;
+  debug(message: string, meta?: LogMetadata): void {
+    if (this.minLevel !== "debug") return;
+    this.emit("debug", message, meta);
   }
 
-  attachClient(client: Client): void {
-    this.client = client;
+  info(message: string, meta?: LogMetadata): void {
+    this.emit("info", message, meta);
   }
 
-  log(message: string): void {
-    this.emit("log", message);
+  log(message: string, meta?: LogMetadata): void {
+    this.emit("info", message, meta);
   }
 
-  warn(message: string): void {
-    this.emit("warn", message);
+  warn(message: string, meta?: LogMetadata): void {
+    this.emit("warn", message, meta);
   }
 
-  error(message: string, err?: unknown): void {
+  error(message: string, err?: unknown, meta?: LogMetadata): void {
     const detail =
       err instanceof Error
-        ? `${message}\n\`\`\`\n${err.stack ?? err.message}\n\`\`\``
+        ? `${message}: ${err.stack ?? err.message}`
         : err !== undefined
-          ? `${message}\n${String(err)}`
+          ? `${message}: ${String(err)}`
           : message;
-    this.emit("error", detail);
+    this.emit("error", detail, meta);
   }
 
-  private emit(level: LogLevel, message: string): void {
-    const line = formatConsoleLine(level, message);
+  private emit(level: LogLevel, message: string, meta?: LogMetadata): void {
+    const line = formatConsoleLine(level, message, meta);
     if (level === "error") {
       console.error(line);
     } else if (level === "warn") {
@@ -74,40 +106,11 @@ export class NedLogger {
     } else {
       console.log(line);
     }
-
-    void this.sendDmEmbed(level, message);
-  }
-
-  private async sendDmEmbed(level: LogLevel, message: string): Promise<void> {
-    if (!this.client || !this.client.isReady() || !this.masterId) {
-      return;
-    }
-
-    try {
-      const user = await this.client.users.fetch(this.masterId);
-      const avatarUrl = this.client.user.displayAvatarURL();
-      const embed = new EmbedBuilder()
-        .setColor(this.color)
-        .setAuthor({
-          name: levelTitles[level],
-          iconURL: avatarUrl,
-        })
-        .setDescription(truncateDescription(message));
-
-      await user.send({ embeds: [embed] });
-    } catch (dmError) {
-      console.error(
-        formatConsoleLine(
-          "error",
-          `Failed to send DM log embed: ${dmError instanceof Error ? dmError.message : String(dmError)}`,
-        ),
-      );
-    }
   }
 }
 
-export function createLogger(options?: LoggerOptions): NedLogger {
-  return new NedLogger(options);
+export function createLogger(): NedLogger {
+  return new NedLogger();
 }
 
 export const logger = createLogger();
