@@ -13,6 +13,8 @@ import {
   defaultMemoryCharLimit,
   defaultModel,
   defaultUserCharLimit,
+  defaultWorkspaceMaxReadBytes,
+  defaultWorkspaceMaxWriteBytes,
   resolveHomeDir,
 } from "../constants/index.ts";
 import {
@@ -30,6 +32,7 @@ import {
   type ReactSender,
   readAllMemories,
 } from "../tools/index.ts";
+import { WorkspaceService } from "../workspace/index.ts";
 import { createNedToolRegistry } from "./NedToolRegistry.ts";
 import type { PendingContextItem } from "./PendingContextInbox.ts";
 import { type ProviderConfigMap, resolveModelAndAuth } from "./ProviderAuth.ts";
@@ -46,6 +49,7 @@ export interface NedEngineOptions {
   readonly historyStore?: HistoryStore;
   readonly settingsStore?: SettingsStore;
   readonly threadStore?: FileThreadStore;
+  readonly workspaceService?: WorkspaceService;
   readonly initialMessages?: readonly ModelMessage[];
   readonly initialTurnCount?: number;
 }
@@ -152,6 +156,7 @@ export class NedEngine implements TurnDispatcher {
   private readonly history: HistoryStore | undefined;
   private readonly settings: SettingsStore | undefined;
   private readonly threads: FileThreadStore;
+  private readonly workspace: WorkspaceService;
   private readonly tools: ToolRegistry;
   private currentModel: string;
   private currentEffort: AgentReasoningLevel;
@@ -179,6 +184,15 @@ export class NedEngine implements TurnDispatcher {
     this.threads =
       options.threadStore ??
       new FileThreadStore({ home: resolveThreadHomeDir(this.homeDir) });
+    this.workspace =
+      options.workspaceService ??
+      new WorkspaceService({
+        homeDir: this.homeDir,
+        maxReadBytes:
+          persisted?.workspace_max_read_bytes ?? defaultWorkspaceMaxReadBytes,
+        maxWriteBytes:
+          persisted?.workspace_max_write_bytes ?? defaultWorkspaceMaxWriteBytes,
+      });
 
     this.currentModel = options.model ?? persisted?.model ?? defaultModel;
     this.currentEffort = options.effort ?? persisted?.effort ?? defaultEffort;
@@ -187,7 +201,9 @@ export class NedEngine implements TurnDispatcher {
       homeDir: this.homeDir,
       memoryLimit: this.memoryLimit,
       userLimit: this.userLimit,
+      maxUploadBytes: persisted?.workspace_max_upload_bytes,
       historyStore: this.history,
+      workspaceService: this.workspace,
       getArtifactSender: () => this.activeArtifactSender,
       getReactSender: () => this.activeReactSender,
     });
@@ -588,11 +604,20 @@ export async function createNedEngine(
   const store = options.historyStore ?? (await createHistoryStore({ homeDir }));
   const settings =
     options.settingsStore ?? (await createSettingsStore({ homeDir }));
+  const persisted = settings.getSettings();
+  const workspace =
+    options.workspaceService ??
+    new WorkspaceService({
+      homeDir,
+      maxReadBytes: persisted.workspace_max_read_bytes,
+      maxWriteBytes: persisted.workspace_max_write_bytes,
+    });
+  await workspace.ensureInitialized();
+
   const threads =
     options.threadStore ??
     new FileThreadStore({ home: resolveThreadHomeDir(homeDir) });
 
-  const persisted = settings.getSettings();
   let existing = await threads.getThread(mainThreadId);
   if (!existing) {
     existing = await threads.createThread({
@@ -612,6 +637,7 @@ export async function createNedEngine(
     historyStore: store,
     settingsStore: settings,
     threadStore: threads,
+    workspaceService: workspace,
     initialMessages,
     initialTurnCount: existing.turnCount,
   });

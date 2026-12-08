@@ -26,6 +26,10 @@ import {
   type ReactResult,
 } from "../tools/index.ts";
 import {
+  formatOwnerMessageWithUploads,
+  type UploadService,
+} from "../workspace/index.ts";
+import {
   DiscordMessageSender,
   OutboundTurnQueue,
 } from "./DiscordMessageSender.ts";
@@ -36,6 +40,7 @@ export interface DiscordBotOptions {
   readonly commandPrefix?: string;
   readonly coordinator: TurnCoordinator;
   readonly sender?: DiscordMessageSender;
+  readonly uploadService?: UploadService;
 }
 
 const initialGreeting = "Hello sir! I am Ned, your personal assistant. 👋";
@@ -55,6 +60,7 @@ export class NedDiscordBot {
   private readonly commandPrefix: string;
   private readonly coordinator: TurnCoordinator;
   private readonly sender: DiscordMessageSender;
+  private readonly uploadService: UploadService | undefined;
   private greetingSent = false;
 
   constructor(options: DiscordBotOptions) {
@@ -63,6 +69,7 @@ export class NedDiscordBot {
     this.commandPrefix = options.commandPrefix ?? defaultCommandPrefix;
     this.coordinator = options.coordinator;
     this.sender = options.sender ?? new DiscordMessageSender();
+    this.uploadService = options.uploadService;
 
     if (!this.token) {
       throw new Error("Missing NED_DISCORD_TOKEN.");
@@ -162,9 +169,10 @@ export class NedDiscordBot {
 
     const dmChannel = message.channel;
     const content = message.content;
-    if (!content.trim()) return;
+    const hasAttachments = message.attachments.size > 0;
+    if (!content.trim() && !hasAttachments) return;
 
-    if (isCommandMessage(content, this.commandPrefix)) {
+    if (content.trim() && isCommandMessage(content, this.commandPrefix)) {
       const result = await handleCommand(
         content,
         this.coordinator,
@@ -176,11 +184,46 @@ export class NedDiscordBot {
       return;
     }
 
+    if (
+      this.coordinator.phase !== "idle" &&
+      this.coordinator.phase !== "tool_executing"
+    ) {
+      return;
+    }
+
+    let prompt = content;
+    if (hasAttachments && this.uploadService) {
+      const incoming = [...message.attachments.values()].map((att) => ({
+        id: att.id,
+        name: att.name,
+        url: att.url,
+        contentType: att.contentType,
+        size: att.size,
+      }));
+      const ingestion = await this.uploadService.ingestAttachments(incoming);
+      if (ingestion.saved.length === 0 && !content.trim()) {
+        const reasons = ingestion.failed
+          .map((f) => `${f.originalName}: ${f.reason}`)
+          .join("; ");
+        await this.sender.sendText(
+          dmChannel,
+          `Failed to ingest attachment(s): ${reasons}`,
+        );
+        return;
+      }
+      prompt = formatOwnerMessageWithUploads({
+        messageId: message.id,
+        text: content,
+        saved: ingestion.saved,
+        failed: ingestion.failed,
+      });
+    }
+
     const startedTyping = this.coordinator.phase === "idle";
     const typingTimer = startedTyping ? this.startTypingLoop(dmChannel) : null;
     try {
       await this.coordinator.submitOwnerMessage({
-        prompt: content,
+        prompt,
         messageId: message.id,
         callbacks: this.createTurnCallbacks(dmChannel),
       });
@@ -256,16 +299,16 @@ export class NedDiscordBot {
       onMessage: async (text) => {
         return await queue.enqueue(() => this.sender.sendText(dmChannel, text));
       },
-      onArtifact: async ({ filename, content: fileContent, caption }) => {
-        await queue.enqueue(async () => {
-          const attachment = new AttachmentBuilder(
-            Buffer.from(fileContent, "utf8"),
-            { name: filename },
-          );
-          await this.sender.sendAttachment(dmChannel, {
+      onArtifact: async ({ filePath, filename, caption }) => {
+        return await queue.enqueue(async () => {
+          const attachment = new AttachmentBuilder(filePath, {
+            name: filename,
+          });
+          const messageId = await this.sender.sendAttachment(dmChannel, {
             content: caption || undefined,
             files: [attachment],
           });
+          return { messageId };
         });
       },
       onReact: async (payload: ReactPayload): Promise<ReactResult> => {

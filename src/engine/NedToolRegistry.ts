@@ -11,15 +11,19 @@ import {
   createHistoryTool,
   createMemoryTool,
   createReactTool,
+  createWorkspaceTool,
   type ReactPayload,
   type ReactSender,
 } from "../tools/index.ts";
+import type { WorkspaceService } from "../workspace/index.ts";
 
 export interface NedToolRegistryDependencies {
   readonly homeDir: string;
   readonly memoryLimit: number;
   readonly userLimit: number;
+  readonly maxUploadBytes?: number;
   readonly historyStore?: HistoryStore;
+  readonly workspaceService: WorkspaceService;
   readonly getArtifactSender: () => ArtifactSender | undefined;
   readonly getReactSender: () => ReactSender | undefined;
 }
@@ -43,14 +47,18 @@ export function createNedToolRegistry(
     registry.register(createHistoryTool(deps.historyStore));
   }
 
+  registry.register(createWorkspaceTool(deps.workspaceService));
+
   registry.register(
     createArtifactTool({
+      workspace: deps.workspaceService,
+      maxBytes: deps.maxUploadBytes,
       onSend: async (artifact: ArtifactPayload) => {
         const sender = deps.getArtifactSender();
         if (!sender) {
           throw new Error("No active artifact sender for this turn.");
         }
-        await sender(artifact);
+        return await sender(artifact);
       },
     }),
   );

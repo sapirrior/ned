@@ -8,6 +8,7 @@ import {
 } from "../engine/index.ts";
 import { logger } from "../logger/index.ts";
 import { createSettingsStore, type SettingsStore } from "../settings/index.ts";
+import { UploadService, WorkspaceService } from "../workspace/index.ts";
 
 export interface ApplicationOptions {
   readonly homeDir?: string;
@@ -44,9 +45,22 @@ export class Application {
     const settings = this.settingsStore.getSettings();
     const ownerId = this.masterId ?? settings.owner_id;
 
+    const workspaceService = new WorkspaceService({
+      homeDir: this.homeDir,
+      maxReadBytes: settings.workspace_max_read_bytes,
+      maxWriteBytes: settings.workspace_max_write_bytes,
+    });
+    await workspaceService.ensureInitialized();
+
+    const uploadService = new UploadService({
+      workspace: workspaceService,
+      maxUploadBytes: settings.workspace_max_upload_bytes,
+    });
+
     this.engine = await createNedEngine({
       homeDir: this.homeDir,
       settingsStore: this.settingsStore,
+      workspaceService,
     });
     this.coordinator = new TurnCoordinator({
       engine: this.engine,
@@ -59,6 +73,7 @@ export class Application {
       token: this.token,
       masterId: ownerId,
       commandPrefix: settings.command_prefix,
+      uploadService,
     });
     await this.bot.start();
   }
@@ -70,7 +85,7 @@ export class Application {
 
     this.shuttingDown = true;
     this.shutdownPromise = (async () => {
-      logger.log(reason);
+      logger.log(reason, { subsystem: "app" });
 
       if (this.coordinator) {
         this.coordinator.markShuttingDown(reason);
@@ -80,7 +95,9 @@ export class Application {
 
       if (this.bot) {
         await this.bot.stop().catch((err) => {
-          logger.error("Failed to stop Discord bot cleanly", err);
+          logger.error("Failed to stop Discord bot cleanly", err, {
+            subsystem: "app",
+          });
         });
       }
 

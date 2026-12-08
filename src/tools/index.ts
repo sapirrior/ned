@@ -1,9 +1,6 @@
-export {
-  artifactToolInputSchema,
-  createArtifactTool,
-  sanitizeArtifactFilename,
-} from "./ArtifactTool.ts";
+export { artifactToolInputSchema, createArtifactTool } from "./ArtifactTool.ts";
 export type {
+  ArtifactDeliveryResult,
   ArtifactPayload,
   ArtifactSender,
   ArtifactToolInput,
@@ -43,3 +40,11 @@ export type {
   MemoryToolOptions,
   MemoryToolOutput,
 } from "./MemoryTool.ts";
+export {
+  createWorkspaceTool,
+  workspaceToolInputSchema,
+} from "./WorkspaceTool.ts";
+export type {
+  WorkspaceToolInput,
+  WorkspaceToolOutput,
+} from "./WorkspaceTool.ts";
