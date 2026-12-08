@@ -4,6 +4,7 @@ import { createDiscordBot, type NedDiscordBot } from "../discord/index.ts";
 import {
   createNedEngine,
   type NedEngine,
+  resolveModelAndAuth,
   TurnCoordinator,
 } from "../engine/index.ts";
 import { logger } from "../logger/index.ts";
@@ -89,6 +90,27 @@ export class Application {
       pollIntervalMs: settings.task_poll_interval_ms,
       minimumIntervalMinutes: settings.task_minimum_interval_minutes,
     });
+    let credentialsConfigured = false;
+    if (settings.model !== "dummy") {
+      try {
+        resolveModelAndAuth(settings.model, {
+          providerSettings: settings.providers,
+        });
+        credentialsConfigured = true;
+      } catch {
+        credentialsConfigured = false;
+      }
+    }
+
+    logger.info("Starting Ned", {
+      subsystem: "app",
+      homeDir: this.homeDir,
+      schemaVersion: settings.schema_version,
+      model: settings.model,
+      effort: settings.effort,
+      credentialsConfigured,
+    });
+
     this.bot = createDiscordBot({
       coordinator: this.coordinator,
       token: this.token,
@@ -123,16 +145,23 @@ export class Application {
         this.engine.abort(reason);
       }
 
+      if (this.engine) {
+        await this.engine.waitForIdle(5000);
+        logger.info("Active turn settled", { subsystem: "app" });
+      }
+
       if (this.bot) {
         await this.bot.stop().catch((err) => {
           logger.error("Failed to stop Discord bot cleanly", err, {
             subsystem: "app",
           });
         });
+        logger.info("Discord client destroyed", { subsystem: "app" });
       }
 
       if (this.engine) {
         this.engine.close();
+        logger.info("History database closed", { subsystem: "app" });
       }
     })();
 

@@ -165,6 +165,7 @@ export class NedEngine implements TurnDispatcher {
   private currentModel: string;
   private currentEffort: AgentReasoningLevel;
   private running = false;
+  private activeTurnPromise: Promise<unknown> | undefined;
   private activeArtifactSender: ArtifactSender | undefined;
   private activeReactSender: ReactSender | undefined;
   private activePostToolDrainer:
@@ -403,6 +404,24 @@ export class NedEngine implements TurnDispatcher {
     this.engine.abort(reason);
   }
 
+  async waitForIdle(timeoutMs = 5000): Promise<void> {
+    if (!this.running || !this.activeTurnPromise) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        this.activeTurnPromise.then(
+          () => {},
+          () => {},
+        ),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, timeoutMs);
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   close(): void {
     this.history?.close();
   }
@@ -438,167 +457,172 @@ export class NedEngine implements TurnDispatcher {
     this.activeReactSender = callbacks.onReact;
     this.activePostToolDrainer = callbacks.onDrainPostToolContext;
     this.pendingInjectedHistoryItems = [];
-    let assistantText = "";
-    let pendingText = "";
-    let finishReason: TurnFinishReason = "error";
-    let usage: StepTokenUsage | undefined;
-    let hadFatalError = false;
-    const turnEntries: HistoryEntryInput[] = [
-      {
-        role: "user",
-        content: userPrompt,
-        discordMessageId: callbacks.userDiscordMessageId ?? null,
-        source: callbacks.historySource ?? "turn",
-      },
-    ];
+    const executeTurn = (async (): Promise<NedTurnResult> => {
+      let assistantText = "";
+      let pendingText = "";
+      let finishReason: TurnFinishReason = "error";
+      let usage: StepTokenUsage | undefined;
+      let hadFatalError = false;
+      const turnEntries: HistoryEntryInput[] = [
+        {
+          role: "user",
+          content: userPrompt,
+          discordMessageId: callbacks.userDiscordMessageId ?? null,
+          source: callbacks.historySource ?? "turn",
+        },
+      ];
 
-    const flushPending = async (): Promise<void> => {
-      if (!pendingText.trim()) {
+      const flushPending = async (): Promise<void> => {
+        if (!pendingText.trim()) {
+          pendingText = "";
+          return;
+        }
+        const chunk = pendingText;
         pendingText = "";
-        return;
-      }
-      const chunk = pendingText;
-      pendingText = "";
-      if (callbacks.onMessage) {
-        const sent = await callbacks.onMessage(chunk);
-        if (Array.isArray(sent) && sent.length > 0) {
-          for (const item of sent) {
+        if (callbacks.onMessage) {
+          const sent = await callbacks.onMessage(chunk);
+          if (Array.isArray(sent) && sent.length > 0) {
+            for (const item of sent) {
+              turnEntries.push({
+                role: "assistant",
+                content: item.text,
+                discordMessageId: item.id,
+              });
+            }
+            return;
+          }
+          if (typeof sent === "string" && sent.trim()) {
             turnEntries.push({
               role: "assistant",
-              content: item.text,
-              discordMessageId: item.id,
+              content: chunk,
+              discordMessageId: sent.trim(),
+            });
+            return;
+          }
+        }
+        turnEntries.push({
+          role: "assistant",
+          content: chunk,
+          discordMessageId: null,
+        });
+      };
+
+      try {
+        for await (const event of this.engine.runTurn({
+          userPrompt,
+          model: resolved.modelId,
+          apiKey: resolved.apiKey,
+          baseUrl: resolved.baseUrl,
+          reasoning: this.currentEffort,
+        })) {
+          if (event.type === "tokenDelta") {
+            assistantText += event.text;
+            pendingText += event.text;
+            continue;
+          }
+
+          await flushPending();
+
+          if (event.type === "toolCallProposed") {
+            logger.info(`Tool proposed: ${event.toolName}`, {
+              subsystem: "tool",
+              callId: event.callId,
+            });
+            turnEntries.push({
+              role: "tool_call",
+              content: JSON.stringify({
+                call_id: event.callId,
+                tool: event.toolName,
+                parameters: event.parameters,
+              }),
+            });
+          } else if (event.type === "toolExecutionStarted") {
+            logger.info(`Tool started: ${event.toolName}`, {
+              subsystem: "tool",
+              callId: event.callId,
+            });
+            callbacks.onToolStarted?.(event.callId);
+          } else if (event.type === "toolExecutionFinished") {
+            logger.info(`Tool finished: ${event.toolName}`, {
+              subsystem: "tool",
+              callId: event.callId,
+              durationMs: event.durationMs,
+              isError: event.isError,
+            });
+            turnEntries.push({
+              role: "tool_result",
+              content: JSON.stringify({
+                call_id: event.callId,
+                tool: event.toolName,
+                is_error: event.isError,
+                result: event.result,
+              }),
+            });
+            if (this.pendingInjectedHistoryItems.length > 0) {
+              for (const item of this.pendingInjectedHistoryItems) {
+                turnEntries.push({
+                  role: "user",
+                  content:
+                    item.kind === "owner_reaction"
+                      ? `[Reaction ${item.emoji ?? ""}] ${item.text}`
+                      : item.text,
+                  discordMessageId: item.messageId,
+                  source: "tool_context",
+                });
+              }
+              this.pendingInjectedHistoryItems = [];
+            }
+            callbacks.onToolFinished?.(event.callId);
+          } else if (event.type === "error" && event.isFatal) {
+            logger.error(`Fatal engine event (${event.origin})`, event.error, {
+              subsystem: "engine",
+            });
+            hadFatalError = true;
+          } else if (event.type === "turnFinished") {
+            finishReason = event.finishReason;
+            usage = event.totalUsage;
+            logger.info(`Turn finished (${event.finishReason})`, {
+              subsystem: "engine",
+              totalTokens: event.totalUsage?.totalTokens,
             });
           }
-          return;
-        }
-        if (typeof sent === "string" && sent.trim()) {
-          turnEntries.push({
-            role: "assistant",
-            content: chunk,
-            discordMessageId: sent.trim(),
-          });
-          return;
-        }
-      }
-      turnEntries.push({
-        role: "assistant",
-        content: chunk,
-        discordMessageId: null,
-      });
-    };
-
-    try {
-      for await (const event of this.engine.runTurn({
-        userPrompt,
-        model: resolved.modelId,
-        apiKey: resolved.apiKey,
-        baseUrl: resolved.baseUrl,
-        reasoning: this.currentEffort,
-      })) {
-        if (event.type === "tokenDelta") {
-          assistantText += event.text;
-          pendingText += event.text;
-          continue;
         }
 
         await flushPending();
 
-        if (event.type === "toolCallProposed") {
-          logger.info(`Tool proposed: ${event.toolName}`, {
-            subsystem: "tool",
-            callId: event.callId,
-          });
-          turnEntries.push({
-            role: "tool_call",
-            content: JSON.stringify({
-              call_id: event.callId,
-              tool: event.toolName,
-              parameters: event.parameters,
-            }),
-          });
-        } else if (event.type === "toolExecutionStarted") {
-          logger.info(`Tool started: ${event.toolName}`, {
-            subsystem: "tool",
-            callId: event.callId,
-          });
-          callbacks.onToolStarted?.(event.callId);
-        } else if (event.type === "toolExecutionFinished") {
-          logger.info(`Tool finished: ${event.toolName}`, {
-            subsystem: "tool",
-            callId: event.callId,
-            durationMs: event.durationMs,
-            isError: event.isError,
-          });
-          turnEntries.push({
-            role: "tool_result",
-            content: JSON.stringify({
-              call_id: event.callId,
-              tool: event.toolName,
-              is_error: event.isError,
-              result: event.result,
-            }),
-          });
-          if (this.pendingInjectedHistoryItems.length > 0) {
-            for (const item of this.pendingInjectedHistoryItems) {
-              turnEntries.push({
-                role: "user",
-                content:
-                  item.kind === "owner_reaction"
-                    ? `[Reaction ${item.emoji ?? ""}] ${item.text}`
-                    : item.text,
-                discordMessageId: item.messageId,
-                source: "tool_context",
-              });
-            }
-            this.pendingInjectedHistoryItems = [];
-          }
-          callbacks.onToolFinished?.(event.callId);
-        } else if (event.type === "error" && event.isFatal) {
-          logger.error(`Fatal engine event (${event.origin})`, event.error, {
-            subsystem: "engine",
-          });
-          hadFatalError = true;
-        } else if (event.type === "turnFinished") {
-          finishReason = event.finishReason;
-          usage = event.totalUsage;
-          logger.info(`Turn finished (${event.finishReason})`, {
-            subsystem: "engine",
-            totalTokens: event.totalUsage?.totalTokens,
-          });
+        const turnCompleted =
+          finishReason !== "error" &&
+          finishReason !== "interrupted" &&
+          finishReason !== "vetoed";
+
+        let savedToHistory = false;
+        if (
+          this.history &&
+          turnCompleted &&
+          !hadFatalError &&
+          turnEntries.length > 1
+        ) {
+          this.history.appendEntries(turnEntries);
+          savedToHistory = true;
         }
+
+        return {
+          text: assistantText,
+          finishReason,
+          usage,
+          savedToHistory,
+        };
+      } finally {
+        this.activeArtifactSender = undefined;
+        this.activeReactSender = undefined;
+        this.activePostToolDrainer = undefined;
+        this.pendingInjectedHistoryItems = [];
+        this.activeTurnPromise = undefined;
+        this.running = false;
       }
-
-      await flushPending();
-
-      const turnCompleted =
-        finishReason !== "error" &&
-        finishReason !== "interrupted" &&
-        finishReason !== "vetoed";
-
-      let savedToHistory = false;
-      if (
-        this.history &&
-        turnCompleted &&
-        !hadFatalError &&
-        turnEntries.length > 1
-      ) {
-        this.history.appendEntries(turnEntries);
-        savedToHistory = true;
-      }
-
-      return {
-        text: assistantText,
-        finishReason,
-        usage,
-        savedToHistory,
-      };
-    } finally {
-      this.activeArtifactSender = undefined;
-      this.activeReactSender = undefined;
-      this.activePostToolDrainer = undefined;
-      this.pendingInjectedHistoryItems = [];
-      this.running = false;
-    }
+    })();
+    this.activeTurnPromise = executeTurn;
+    return await executeTurn;
   }
 }
 
