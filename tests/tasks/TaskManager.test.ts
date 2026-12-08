@@ -44,10 +44,22 @@ class FakeTaskEngine implements TurnDispatcher {
     return {
       model: this.model,
       effort: this.effort,
+      turnCount: this.prompts.length,
+      isBusy: this.isBusy,
       userMessages: 0,
       assistantMessages: 0,
       toolCalls: 0,
       totalMessages: 0,
+      historyCount: 0,
+      activeTasks: 0,
+      maxTasks: 10,
+      soulChars: 0,
+      userChars: 0,
+      userLimit: 1400,
+      memoryChars: 0,
+      memoryLimit: 2200,
+      homeDir: "/tmp/ned-fake",
+      maxArchiveBytes: 25 * 1024 * 1024,
       usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
     };
   }

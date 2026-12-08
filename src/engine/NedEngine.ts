@@ -10,10 +10,12 @@ import {
 } from "@amaranthic/hernex";
 import {
   defaultEffort,
+  defaultMaxTasks,
   defaultMemoryCharLimit,
   defaultModel,
   defaultUserCharLimit,
   defaultWorkspaceMaxReadBytes,
+  defaultWorkspaceMaxUploadBytes,
   defaultWorkspaceMaxWriteBytes,
   resolveHomeDir,
 } from "../constants/index.ts";
@@ -110,10 +112,22 @@ export interface NedTurnCallbacks {
 export interface NedContextInfo {
   readonly model: string;
   readonly effort: AgentReasoningLevel;
+  readonly turnCount: number;
+  readonly isBusy: boolean;
   readonly userMessages: number;
   readonly assistantMessages: number;
   readonly toolCalls: number;
   readonly totalMessages: number;
+  readonly historyCount: number;
+  readonly activeTasks: number;
+  readonly maxTasks: number;
+  readonly soulChars: number;
+  readonly userChars: number;
+  readonly userLimit: number;
+  readonly memoryChars: number;
+  readonly memoryLimit: number;
+  readonly homeDir: string;
+  readonly maxArchiveBytes: number;
   readonly usage: StepTokenUsage;
 }
 
@@ -159,6 +173,7 @@ export class NedEngine implements TurnDispatcher {
   private readonly providerConfig: ProviderConfigMap | undefined;
   private readonly history: HistoryStore | undefined;
   private readonly settings: SettingsStore | undefined;
+  private readonly taskStore: TaskStore | undefined;
   private readonly threads: FileThreadStore;
   private readonly workspace: WorkspaceService;
   private readonly tools: ToolRegistry;
@@ -186,6 +201,7 @@ export class NedEngine implements TurnDispatcher {
     this.baseInstructions = options.baseInstructions ?? buildSystemPrompt();
     this.providerConfig = options.providerConfig;
     this.history = options.historyStore;
+    this.taskStore = options.taskStore;
     this.threads =
       options.threadStore ??
       new FileThreadStore({ home: resolveThreadHomeDir(this.homeDir) });
@@ -352,7 +368,10 @@ export class NedEngine implements TurnDispatcher {
   }
 
   async getContextInfo(): Promise<NedContextInfo> {
-    const threadMeta = await this.threads.getThread(mainThreadId);
+    const [threadMeta, memories] = await Promise.all([
+      this.threads.getThread(mainThreadId),
+      readAllMemories(this.homeDir),
+    ]);
     let userMessages = 0;
     let assistantMessages = 0;
     let toolCalls = 0;
@@ -378,13 +397,29 @@ export class NedEngine implements TurnDispatcher {
       totalTokens: 0,
     };
 
+    const persisted = this.settings?.getSettings();
+
     return {
       model: this.currentModel,
       effort: this.currentEffort,
+      turnCount: this.engine.currentTurn,
+      isBusy: this.running,
       userMessages,
       assistantMessages,
       toolCalls,
       totalMessages: this.engine.messages.length,
+      historyCount: this.history?.count() ?? 0,
+      activeTasks: this.taskStore?.list().length ?? 0,
+      maxTasks:
+        this.taskStore?.limit ?? persisted?.max_tasks ?? defaultMaxTasks,
+      soulChars: memories.soul.length,
+      userChars: memories.user.length,
+      userLimit: this.userLimit,
+      memoryChars: memories.memory.length,
+      memoryLimit: this.memoryLimit,
+      homeDir: this.homeDir,
+      maxArchiveBytes:
+        persisted?.workspace_max_upload_bytes ?? defaultWorkspaceMaxUploadBytes,
       usage,
     };
   }

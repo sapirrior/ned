@@ -295,8 +295,18 @@ export class NedDiscordBot implements StatusController {
         this.coordinator,
         this.commandPrefix,
       );
-      if (!result.ignored && result.reply) {
-        await this.sender.sendText(dmChannel, result.reply);
+      if (!result.ignored) {
+        if (result.attachment) {
+          const attachment = new AttachmentBuilder(result.attachment.buffer, {
+            name: result.attachment.filename,
+          });
+          await this.sender.sendAttachment(dmChannel, {
+            content: result.reply || undefined,
+            files: [attachment],
+          });
+        } else if (result.reply) {
+          await this.sender.sendText(dmChannel, result.reply);
+        }
       }
       return;
     }
