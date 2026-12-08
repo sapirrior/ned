@@ -1,3 +1,5 @@
+export { createNedToolRegistry } from "./NedToolRegistry.ts";
+export type { NedToolRegistryDependencies } from "./NedToolRegistry.ts";
 export { resolveModelAndAuth } from "./ProviderAuth.ts";
 export type {
   ProviderConfigMap,

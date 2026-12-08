@@ -4,10 +4,8 @@ import {
   FileThreadStore,
   type ModelMessage,
   type StepTokenUsage,
-  ToolRegistry,
+  type ToolRegistry,
   type TurnFinishReason,
-  createWebFetchTool,
-  createWebSearchTool,
   projectModelMessages,
 } from "@amaranthic/hernex";
 import {
@@ -23,19 +21,15 @@ import {
   type HistoryStore,
 } from "../history/index.ts";
 import { logger } from "../logger/index.ts";
+import { buildSystemPrompt, formatPreTurnContext } from "../prompts/index.ts";
 import { createSettingsStore, type SettingsStore } from "../settings/index.ts";
 import {
-  type ArtifactPayload,
   type ArtifactSender,
-  createArtifactTool,
-  createHistoryTool,
-  createMemoryTool,
-  createReactTool,
   ensureMemoryFiles,
-  type ReactPayload,
   type ReactSender,
   readAllMemories,
 } from "../tools/index.ts";
+import { createNedToolRegistry } from "./NedToolRegistry.ts";
 import { type ProviderConfigMap, resolveModelAndAuth } from "./ProviderAuth.ts";
 
 export interface NedEngineOptions {
@@ -119,37 +113,6 @@ export function resolveThreadHomeDir(homeDir: string): string {
   return `${base}/thread`;
 }
 
-const defaultBaseInstructions = [
-  "You are Ned, a personal AI assistant communicating directly with your owner via Discord DMs.",
-  "You have access to webSearch, webFetch, memory (for USER.md and MEMORY.md), history (read/search-only over past messages), artifact (create and immediately send files to the user), and react (add emoji reactions to messages).",
-  "You do not have shell execution or filesystem access outside your memory files.",
-  "Keep replies clear, concise, and helpful.",
-].join("\n");
-
-function formatMemoryInstructions(
-  soul: string,
-  user: string,
-  memory: string,
-  userLimit: number,
-  memoryLimit: number,
-): string {
-  const sections: string[] = [`Current UTC time: ${new Date().toISOString()}`];
-
-  if (soul.trim()) {
-    sections.push(`<soul>\n${soul.trim()}\n</soul>`);
-  }
-
-  sections.push(
-    `<user_profile chars="${user.length}/${userLimit}">\n${user.trim() || "(empty)"}\n</user_profile>`,
-  );
-
-  sections.push(
-    `<memory chars="${memory.length}/${memoryLimit}">\n${memory.trim() || "(empty)"}\n</memory>`,
-  );
-
-  return sections.join("\n\n");
-}
-
 export class NedEngine implements TurnDispatcher {
   private engine: AgentEngine;
   private readonly homeDir: string;
@@ -179,7 +142,7 @@ export class NedEngine implements TurnDispatcher {
     this.userLimit =
       options.userLimit ?? persisted?.user_char_limit ?? defaultUserCharLimit;
     this.maxSteps = options.maxSteps;
-    this.baseInstructions = options.baseInstructions ?? defaultBaseInstructions;
+    this.baseInstructions = options.baseInstructions ?? buildSystemPrompt();
     this.providerConfig = options.providerConfig;
     this.history = options.historyStore;
     this.threads =
@@ -189,43 +152,14 @@ export class NedEngine implements TurnDispatcher {
     this.currentModel = options.model ?? persisted?.model ?? defaultModel;
     this.currentEffort = options.effort ?? persisted?.effort ?? defaultEffort;
 
-    this.tools = new ToolRegistry({ includeDefaults: false });
-    this.tools.register(createWebSearchTool());
-    this.tools.register(createWebFetchTool());
-    this.tools.register(
-      createMemoryTool({
-        homeDir: this.homeDir,
-        memoryLimit: this.memoryLimit,
-        userLimit: this.userLimit,
-      }),
-    );
-    if (this.history) {
-      this.tools.register(createHistoryTool(this.history));
-    }
-    this.tools.register(
-      createArtifactTool({
-        onSend: async (artifact: ArtifactPayload) => {
-          if (!this.activeArtifactSender) {
-            throw new Error("No active artifact sender for this turn.");
-          }
-          await this.activeArtifactSender(artifact);
-        },
-      }),
-    );
-    this.tools.register(
-      createReactTool({
-        onReact: async (payload: ReactPayload) => {
-          if (!this.activeReactSender) {
-            return {
-              ok: false,
-              emoji: payload.emoji,
-              error: "No active reaction handler for this turn.",
-            };
-          }
-          return await this.activeReactSender(payload);
-        },
-      }),
-    );
+    this.tools = createNedToolRegistry({
+      homeDir: this.homeDir,
+      memoryLimit: this.memoryLimit,
+      userLimit: this.userLimit,
+      historyStore: this.history,
+      getArtifactSender: () => this.activeArtifactSender,
+      getReactSender: () => this.activeReactSender,
+    });
 
     this.engine = this.createAgentEngine(
       options.initialMessages,
@@ -275,13 +209,10 @@ export class NedEngine implements TurnDispatcher {
           onBeforeTurn: async () => {
             const snapshot = await readAllMemories(this.homeDir);
             return {
-              injectedInstructions: formatMemoryInstructions(
-                snapshot.soul,
-                snapshot.user,
-                snapshot.memory,
-                this.userLimit,
-                this.memoryLimit,
-              ),
+              injectedInstructions: formatPreTurnContext(snapshot, {
+                userLimit: this.userLimit,
+                memoryLimit: this.memoryLimit,
+              }),
             };
           },
           onError: (context) => {

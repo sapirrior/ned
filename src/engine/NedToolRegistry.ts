@@ -1,0 +1,75 @@
+import {
+  createWebFetchTool,
+  createWebSearchTool,
+  ToolRegistry,
+} from "@amaranthic/hernex";
+import type { HistoryStore } from "../history/index.ts";
+import {
+  type ArtifactPayload,
+  type ArtifactSender,
+  createArtifactTool,
+  createHistoryTool,
+  createMemoryTool,
+  createReactTool,
+  type ReactPayload,
+  type ReactSender,
+} from "../tools/index.ts";
+
+export interface NedToolRegistryDependencies {
+  readonly homeDir: string;
+  readonly memoryLimit: number;
+  readonly userLimit: number;
+  readonly historyStore?: HistoryStore;
+  readonly getArtifactSender: () => ArtifactSender | undefined;
+  readonly getReactSender: () => ReactSender | undefined;
+}
+
+export function createNedToolRegistry(
+  deps: NedToolRegistryDependencies,
+): ToolRegistry {
+  const registry = new ToolRegistry({ includeDefaults: false });
+
+  registry.register(createWebSearchTool());
+  registry.register(createWebFetchTool());
+  registry.register(
+    createMemoryTool({
+      homeDir: deps.homeDir,
+      memoryLimit: deps.memoryLimit,
+      userLimit: deps.userLimit,
+    }),
+  );
+
+  if (deps.historyStore) {
+    registry.register(createHistoryTool(deps.historyStore));
+  }
+
+  registry.register(
+    createArtifactTool({
+      onSend: async (artifact: ArtifactPayload) => {
+        const sender = deps.getArtifactSender();
+        if (!sender) {
+          throw new Error("No active artifact sender for this turn.");
+        }
+        await sender(artifact);
+      },
+    }),
+  );
+
+  registry.register(
+    createReactTool({
+      onReact: async (payload: ReactPayload) => {
+        const sender = deps.getReactSender();
+        if (!sender) {
+          return {
+            ok: false,
+            emoji: payload.emoji,
+            error: "No active reaction handler for this turn.",
+          };
+        }
+        return await sender(payload);
+      },
+    }),
+  );
+
+  return registry;
+}
