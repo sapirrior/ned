@@ -1,5 +1,5 @@
 import { type Client, EmbedBuilder } from "discord.js";
-import { embedColor, nedMasterId } from "../constants/index.ts";
+import { defaultEmbedColor } from "../constants/index.ts";
 
 export type LogLevel = "log" | "warn" | "error";
 
@@ -28,14 +28,19 @@ function formatConsoleLine(level: LogLevel, message: string): string {
 }
 
 export class NedLogger {
-  private readonly masterId: string;
-  private readonly color: number;
+  private masterId: string;
+  private color: number;
   private client: Client | undefined;
 
   constructor(options: LoggerOptions = {}) {
-    this.masterId = options.masterId ?? nedMasterId;
-    this.color = options.color ?? embedColor;
+    this.masterId = options.masterId ?? "";
+    this.color = options.color ?? defaultEmbedColor;
     this.client = options.client;
+  }
+
+  configure(options: { masterId?: string; color?: number }): void {
+    if (options.masterId !== undefined) this.masterId = options.masterId;
+    if (options.color !== undefined) this.color = options.color;
   }
 
   attachClient(client: Client): void {

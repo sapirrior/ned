@@ -14,7 +14,10 @@ import {
   type User,
 } from "discord.js";
 import { handleCommand, isCommandMessage } from "../commands/index.ts";
-import { nedDiscordToken, nedMasterId } from "../constants/index.ts";
+import {
+  defaultCommandPrefix,
+  resolveDiscordToken,
+} from "../constants/index.ts";
 import type { TurnDispatcher } from "../engine/index.ts";
 import { logger } from "../logger/index.ts";
 import {
@@ -25,7 +28,8 @@ import {
 
 export interface DiscordBotOptions {
   readonly token?: string;
-  readonly masterId?: string;
+  readonly masterId: string;
+  readonly commandPrefix?: string;
   readonly engine: TurnDispatcher;
 }
 
@@ -83,18 +87,20 @@ export class NedDiscordBot {
   private readonly client: Client;
   private readonly token: string;
   private readonly masterId: string;
+  private readonly commandPrefix: string;
   private readonly engine: TurnDispatcher;
 
   constructor(options: DiscordBotOptions) {
-    this.token = options.token ?? nedDiscordToken;
-    this.masterId = options.masterId ?? nedMasterId;
+    this.token = resolveDiscordToken(options.token);
+    this.masterId = options.masterId.trim();
+    this.commandPrefix = options.commandPrefix ?? defaultCommandPrefix;
     this.engine = options.engine;
 
     if (!this.token) {
       throw new Error("Missing NED_DISCORD_TOKEN.");
     }
     if (!this.masterId) {
-      throw new Error("Missing NED_MASTER_ID.");
+      throw new Error("Missing owner_id in settings.");
     }
 
     this.client = new Client({
@@ -157,8 +163,12 @@ export class NedDiscordBot {
     const content = message.content;
     if (!content.trim()) return;
 
-    if (isCommandMessage(content)) {
-      const result = await handleCommand(content, this.engine);
+    if (isCommandMessage(content, this.commandPrefix)) {
+      const result = await handleCommand(
+        content,
+        this.engine,
+        this.commandPrefix,
+      );
       if (!result.ignored && result.reply) {
         await sendDmText(dmChannel, result.reply);
       }

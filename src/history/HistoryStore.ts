@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { defaultHomeDir } from "../constants/index.ts";
+import { resolveHomeDir } from "../constants/index.ts";
 
 export type HistoryRole = "user" | "assistant" | "tool_call" | "tool_result";
 
@@ -258,7 +258,7 @@ export async function createHistoryStore(
   options: HistoryStoreOptions = {},
 ): Promise<HistoryStore> {
   const dbPath =
-    options.dbPath ?? resolveHistoryDbPath(options.homeDir ?? defaultHomeDir);
+    options.dbPath ?? resolveHistoryDbPath(options.homeDir ?? resolveHomeDir());
 
   if (!(await Bun.file(dbPath).exists())) {
     await Bun.write(dbPath, "");

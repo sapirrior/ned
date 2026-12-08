@@ -1,9 +1,9 @@
 import type { AgentTool, ToolExecutionContext } from "@amaranthic/hernex";
 import { z } from "zod";
 import {
-  defaultHomeDir,
-  memoryCharLimit,
-  userCharLimit,
+  defaultMemoryCharLimit,
+  defaultUserCharLimit,
+  resolveHomeDir,
 } from "../constants/index.ts";
 
 export type MemoryTarget = "memory" | "user";
@@ -82,7 +82,7 @@ async function readFileOrEmpty(filePath: string): Promise<string> {
 }
 
 export async function ensureMemoryFiles(
-  homeDir: string = defaultHomeDir,
+  homeDir: string = resolveHomeDir(),
 ): Promise<void> {
   const kinds: readonly (keyof typeof memoryFileNames)[] = [
     "soul",
@@ -99,7 +99,7 @@ export async function ensureMemoryFiles(
 }
 
 export async function readAllMemories(
-  homeDir: string = defaultHomeDir,
+  homeDir: string = resolveHomeDir(),
 ): Promise<MemorySnapshot> {
   const [soul, user, memory] = await Promise.all([
     readFileOrEmpty(resolveMemoryFilePath(homeDir, "soul")),
@@ -200,10 +200,10 @@ function countOccurrences(haystack: string, needle: string): number {
 export function createMemoryTool(
   options: MemoryToolOptions = {},
 ): AgentTool<typeof memoryToolInputSchema, MemoryToolOutput> {
-  const homeDir = options.homeDir ?? defaultHomeDir;
+  const homeDir = options.homeDir ?? resolveHomeDir();
   const limits: Record<MemoryTarget, number> = {
-    memory: options.memoryLimit ?? memoryCharLimit,
-    user: options.userLimit ?? userCharLimit,
+    memory: options.memoryLimit ?? defaultMemoryCharLimit,
+    user: options.userLimit ?? defaultUserCharLimit,
   };
 
   return {

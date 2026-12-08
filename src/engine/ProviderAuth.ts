@@ -3,6 +3,7 @@ import {
   defaultProviderBaseUrls,
   providerEnvKeys,
 } from "../constants/index.ts";
+import type { ProviderSettingsEntry } from "../settings/index.ts";
 
 export interface ProviderOverride {
   readonly apiKey?: string;
@@ -19,19 +20,37 @@ export interface ResolvedProvider {
   readonly baseUrl: string;
 }
 
+export interface ResolveAuthOptions {
+  readonly providerConfig?: ProviderConfigMap;
+  readonly providerSettings?: Readonly<Record<string, ProviderSettingsEntry>>;
+  readonly env?: Readonly<Record<string, string | undefined>>;
+}
+
 function normalizeEnvPrefix(provider: string): string {
   return provider.toUpperCase().replace(/[^A-Z0-9]+/g, "_");
 }
 
-function readNonEmptyEnv(name: string): string | undefined {
-  const value = Bun.env[name]?.trim();
+function readNonEmptyEnv(
+  env: Readonly<Record<string, string | undefined>>,
+  name: string,
+): string | undefined {
+  const value = env[name]?.trim();
   return value ? value : undefined;
 }
 
 export function resolveModelAndAuth(
   modelIdentifier: string,
-  userConfig?: ProviderConfigMap,
+  optionsOrConfig?: ProviderConfigMap | ResolveAuthOptions,
 ): ResolvedProvider {
+  const options: ResolveAuthOptions =
+    optionsOrConfig &&
+    ("providerConfig" in optionsOrConfig ||
+      "providerSettings" in optionsOrConfig ||
+      "env" in optionsOrConfig)
+      ? (optionsOrConfig as ResolveAuthOptions)
+      : { providerConfig: optionsOrConfig as ProviderConfigMap | undefined };
+
+  const env = options.env ?? Bun.env;
   const trimmed = modelIdentifier.trim();
   const slashIndex = trimmed.indexOf("/");
   if (slashIndex <= 0 || slashIndex === trimmed.length - 1) {
@@ -47,7 +66,11 @@ export function resolveModelAndAuth(
   const modelId = `${provider}/${model}`;
   const envPrefix = normalizeEnvPrefix(provider);
   const override =
-    userConfig?.[provider] ?? userConfig?.[rawProvider.toLowerCase()];
+    options.providerConfig?.[provider] ??
+    options.providerConfig?.[rawProvider.toLowerCase()];
+  const settingsEntry =
+    options.providerSettings?.[provider] ??
+    options.providerSettings?.[rawProvider.toLowerCase()];
 
   let apiKey = override?.apiKey?.trim() || undefined;
 
@@ -55,7 +78,7 @@ export function resolveModelAndAuth(
     const knownVars = providerEnvKeys[provider];
     if (knownVars) {
       for (const envName of knownVars) {
-        apiKey = readNonEmptyEnv(envName);
+        apiKey = readNonEmptyEnv(env, envName);
         if (apiKey) break;
       }
     }
@@ -63,7 +86,8 @@ export function resolveModelAndAuth(
 
   if (!apiKey) {
     apiKey =
-      readNonEmptyEnv(`${envPrefix}_API_KEY`) ?? readNonEmptyEnv("NED_API_KEY");
+      readNonEmptyEnv(env, `${envPrefix}_API_KEY`) ??
+      readNonEmptyEnv(env, "NED_API_KEY");
   }
 
   if (!apiKey) {
@@ -76,13 +100,12 @@ export function resolveModelAndAuth(
 
   const baseUrl =
     override?.baseUrl?.trim() ||
-    readNonEmptyEnv(`${envPrefix}_BASE_URL`) ||
-    readNonEmptyEnv("NED_BASE_URL") ||
+    settingsEntry?.base_url?.trim() ||
     defaultProviderBaseUrls[provider];
 
   if (!baseUrl) {
     throw new Error(
-      `Missing base URL for provider "${provider}". Set ${envPrefix}_BASE_URL (or NED_BASE_URL).`,
+      `Missing base URL for provider "${provider}". Configure providers.${provider}.base_url in settings.json.`,
     );
   }
 

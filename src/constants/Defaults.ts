@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import type { AgentReasoningLevel } from "@amaranthic/hernex";
 
-const validEfforts: readonly AgentReasoningLevel[] = [
+export const validEfforts: readonly AgentReasoningLevel[] = [
   "provider-default",
   "none",
   "minimal",
@@ -12,29 +12,22 @@ const validEfforts: readonly AgentReasoningLevel[] = [
   "max",
 ];
 
-function parsePositiveInt(raw: string | undefined, fallback: number): number {
-  if (!raw) return fallback;
-  const parsed = Number.parseInt(raw.trim(), 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
-}
-
-function parseEffort(
-  raw: string | undefined,
-  fallback: AgentReasoningLevel,
-): AgentReasoningLevel {
-  if (!raw) return fallback;
-  const normalized = raw.trim() as AgentReasoningLevel;
-  return validEfforts.includes(normalized) ? normalized : fallback;
-}
-
-function parseEmbedColor(raw: string | undefined, fallback: number): number {
-  if (!raw) return fallback;
-  const cleaned = raw.trim().replace(/^#/, "");
-  const parsed = Number.parseInt(cleaned, 16);
-  return Number.isFinite(parsed) && parsed >= 0 && parsed <= 0xffffff
-    ? parsed
-    : fallback;
-}
+export const defaultSchemaVersion = 1;
+export const defaultModel = "dummy";
+export const defaultEffort: AgentReasoningLevel = "medium";
+export const defaultCommandPrefix = "!";
+export const defaultEmbedColor = 0xff92ac;
+export const defaultMemoryCharLimit = 2200;
+export const defaultUserCharLimit = 1400;
+export const defaultPendingMessageCharLimit = 2000;
+export const defaultPendingContextMaxItems = 10;
+export const defaultPendingContextMaxChars = 10000;
+export const defaultMaxTasks = 10;
+export const defaultTaskPollIntervalMs = 15000;
+export const defaultTaskMinimumIntervalMinutes = 30;
+export const defaultWorkspaceMaxUploadBytes = 25 * 1024 * 1024;
+export const defaultWorkspaceMaxReadBytes = 256 * 1024;
+export const defaultWorkspaceMaxWriteBytes = 10 * 1024 * 1024;
 
 export function resolveHomeDir(override?: string): string {
   const fromOverride = override?.trim();
@@ -44,25 +37,9 @@ export function resolveHomeDir(override?: string): string {
   return resolve(process.cwd(), ".ned");
 }
 
-export const defaultHomeDir = resolveHomeDir();
-
-export const nedDiscordToken = Bun.env.NED_DISCORD_TOKEN?.trim() || "";
-export const nedMasterId = Bun.env.NED_MASTER_ID?.trim() || "";
-
-export const memoryCharLimit = parsePositiveInt(
-  Bun.env.NED_MEMORY_CHAR_LIMIT,
-  2200,
-);
-export const userCharLimit = parsePositiveInt(
-  Bun.env.NED_USER_CHAR_LIMIT,
-  1400,
-);
-
-export const defaultModel = Bun.env.NED_MODEL?.trim() || "dummy";
-export const defaultEffort = parseEffort(Bun.env.NED_EFFORT, "medium");
-
-export const embedColor = parseEmbedColor(Bun.env.NED_EMBED_COLOR, 0xff92ac);
-export const commandPrefix = Bun.env.NED_COMMAND_PREFIX?.trim() || "!";
+export function resolveDiscordToken(override?: string): string {
+  return override?.trim() || Bun.env.NED_DISCORD_TOKEN?.trim() || "";
+}
 
 export const defaultProviderBaseUrls: Readonly<Record<string, string>> = {
   anthropic: "https://api.anthropic.com/v1",

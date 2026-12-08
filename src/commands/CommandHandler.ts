@@ -1,4 +1,4 @@
-import { commandPrefix } from "../constants/index.ts";
+import { defaultCommandPrefix } from "../constants/index.ts";
 import type { TurnDispatcher } from "../engine/index.ts";
 import { isValidEffort } from "../settings/index.ts";
 import { readAllMemories, resolveMemoryFilePath } from "../tools/index.ts";
@@ -9,20 +9,24 @@ export interface CommandResult {
   readonly reply: string;
 }
 
-export function isCommandMessage(content: string): boolean {
-  return content.trimStart().startsWith(commandPrefix);
+export function isCommandMessage(
+  content: string,
+  prefix: string = defaultCommandPrefix,
+): boolean {
+  return content.trimStart().startsWith(prefix);
 }
 
 export async function handleCommand(
   rawContent: string,
   engine: TurnDispatcher,
+  prefix: string = defaultCommandPrefix,
 ): Promise<CommandResult> {
   const trimmed = rawContent.trim();
-  if (!trimmed.startsWith(commandPrefix)) {
+  if (!trimmed.startsWith(prefix)) {
     return { handled: false, ignored: false, reply: "" };
   }
 
-  const body = trimmed.slice(commandPrefix.length).trim();
+  const body = trimmed.slice(prefix.length).trim();
   if (!body) {
     return engine.isBusy
       ? { handled: true, ignored: true, reply: "" }
@@ -161,6 +165,6 @@ export async function handleCommand(
   return {
     handled: true,
     ignored: false,
-    reply: `Unknown command: \`${commandPrefix}${name}\``,
+    reply: `Unknown command: \`${prefix}${name}\``,
   };
 }

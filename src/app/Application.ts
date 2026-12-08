@@ -1,7 +1,9 @@
+import { chmod, mkdir } from "node:fs/promises";
 import { resolveHomeDir } from "../constants/index.ts";
 import { createDiscordBot, type NedDiscordBot } from "../discord/index.ts";
 import { createNedEngine, type NedEngine } from "../engine/index.ts";
 import { logger } from "../logger/index.ts";
+import { createSettingsStore, type SettingsStore } from "../settings/index.ts";
 
 export interface ApplicationOptions {
   readonly homeDir?: string;
@@ -13,6 +15,7 @@ export class Application {
   private readonly homeDir: string;
   private readonly token?: string;
   private readonly masterId?: string;
+  private settingsStore: SettingsStore | undefined;
   private engine: NedEngine | undefined;
   private bot: NedDiscordBot | undefined;
   private shutdownPromise: Promise<void> | undefined;
@@ -29,11 +32,27 @@ export class Application {
   }
 
   async start(): Promise<void> {
-    this.engine = await createNedEngine({ homeDir: this.homeDir });
+    await mkdir(this.homeDir, { recursive: true, mode: 0o700 });
+    await chmod(this.homeDir, 0o700).catch(() => {});
+
+    this.settingsStore = await createSettingsStore({ homeDir: this.homeDir });
+    const settings = this.settingsStore.getSettings();
+    const ownerId = this.masterId ?? settings.owner_id;
+
+    logger.configure({
+      masterId: ownerId,
+      color: settings.embed_color,
+    });
+
+    this.engine = await createNedEngine({
+      homeDir: this.homeDir,
+      settingsStore: this.settingsStore,
+    });
     this.bot = createDiscordBot({
       engine: this.engine,
       token: this.token,
-      masterId: this.masterId,
+      masterId: ownerId,
+      commandPrefix: settings.command_prefix,
     });
     await this.bot.start();
   }

@@ -1,3 +1,10 @@
+export { resolveModelAndAuth } from "./ProviderAuth.ts";
+export type {
+  ProviderConfigMap,
+  ProviderOverride,
+  ResolveAuthOptions,
+  ResolvedProvider,
+} from "./ProviderAuth.ts";
 export {
   createNedEngine,
   mainThreadId,
@@ -13,9 +20,3 @@ export type {
   ResolvedProviderCheck,
   TurnDispatcher,
 } from "./NedEngine.ts";
-export { resolveModelAndAuth } from "./ProviderAuth.ts";
-export type {
-  ProviderConfigMap,
-  ProviderOverride,
-  ResolvedProvider,
-} from "./ProviderAuth.ts";

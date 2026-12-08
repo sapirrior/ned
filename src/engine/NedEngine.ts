@@ -12,10 +12,10 @@ import {
 } from "@amaranthic/hernex";
 import {
   defaultEffort,
-  defaultHomeDir,
+  defaultMemoryCharLimit,
   defaultModel,
-  memoryCharLimit,
-  userCharLimit,
+  defaultUserCharLimit,
+  resolveHomeDir,
 } from "../constants/index.ts";
 import {
   createHistoryStore,
@@ -169,19 +169,23 @@ export class NedEngine implements TurnDispatcher {
   private activeReactSender: ReactSender | undefined;
 
   constructor(options: NedEngineOptions = {}) {
-    this.homeDir = options.homeDir ?? defaultHomeDir;
-    this.memoryLimit = options.memoryLimit ?? memoryCharLimit;
-    this.userLimit = options.userLimit ?? userCharLimit;
+    this.homeDir = options.homeDir ?? resolveHomeDir();
+    this.settings = options.settingsStore;
+    const persisted = this.settings?.getSettings();
+    this.memoryLimit =
+      options.memoryLimit ??
+      persisted?.memory_char_limit ??
+      defaultMemoryCharLimit;
+    this.userLimit =
+      options.userLimit ?? persisted?.user_char_limit ?? defaultUserCharLimit;
     this.maxSteps = options.maxSteps;
     this.baseInstructions = options.baseInstructions ?? defaultBaseInstructions;
     this.providerConfig = options.providerConfig;
     this.history = options.historyStore;
-    this.settings = options.settingsStore;
     this.threads =
       options.threadStore ??
       new FileThreadStore({ home: resolveThreadHomeDir(this.homeDir) });
 
-    const persisted = this.settings?.getSettings();
     this.currentModel = options.model ?? persisted?.model ?? defaultModel;
     this.currentEffort = options.effort ?? persisted?.effort ?? defaultEffort;
 
@@ -239,10 +243,10 @@ export class NedEngine implements TurnDispatcher {
 
     if (this.currentModel !== "dummy") {
       try {
-        const resolved = resolveModelAndAuth(
-          this.currentModel,
-          this.providerConfig,
-        );
+        const resolved = resolveModelAndAuth(this.currentModel, {
+          providerConfig: this.providerConfig,
+          providerSettings: this.settings?.getSettings().providers,
+        });
         initialModel = resolved.modelId;
         initialApiKey = resolved.apiKey;
         initialBaseUrl = resolved.baseUrl;
@@ -318,7 +322,10 @@ export class NedEngine implements TurnDispatcher {
   }
 
   async setModel(model: string): Promise<ResolvedProviderCheck> {
-    const resolved = resolveModelAndAuth(model, this.providerConfig);
+    const resolved = resolveModelAndAuth(model, {
+      providerConfig: this.providerConfig,
+      providerSettings: this.settings?.getSettings().providers,
+    });
     this.currentModel = resolved.modelId;
     await this.settings?.update({ model: resolved.modelId });
     return {
@@ -419,10 +426,10 @@ export class NedEngine implements TurnDispatcher {
         ? { onMessage: callbacksOrOnMessage }
         : (callbacksOrOnMessage ?? {});
 
-    const resolved = resolveModelAndAuth(
-      this.currentModel,
-      this.providerConfig,
-    );
+    const resolved = resolveModelAndAuth(this.currentModel, {
+      providerConfig: this.providerConfig,
+      providerSettings: this.settings?.getSettings().providers,
+    });
 
     this.running = true;
     this.activeArtifactSender = callbacks.onArtifact;
@@ -539,7 +546,7 @@ export class NedEngine implements TurnDispatcher {
 export async function createNedEngine(
   options: NedEngineOptions = {},
 ): Promise<NedEngine> {
-  const homeDir = options.homeDir ?? defaultHomeDir;
+  const homeDir = options.homeDir ?? resolveHomeDir();
   await ensureMemoryFiles(homeDir);
 
   const store = options.historyStore ?? (await createHistoryStore({ homeDir }));
