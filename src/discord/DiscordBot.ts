@@ -1,4 +1,5 @@
 import {
+  ActivityType,
   AttachmentBuilder,
   ChannelType,
   Client,
@@ -21,9 +22,14 @@ import {
 import type { NedTurnCallbacks, TurnCoordinator } from "../engine/index.ts";
 import { logger } from "../logger/index.ts";
 import {
+  type BotActivityType,
+  type BotPresenceStatus,
   findBestMessageMatch,
   type ReactPayload,
   type ReactResult,
+  type StatusController,
+  type StatusUpdateRequest,
+  type StatusUpdateResult,
 } from "../tools/index.ts";
 import {
   formatOwnerMessageWithUploads,
@@ -54,7 +60,14 @@ function truncatePreview(text: string, limit = reactionPreviewLimit): string {
   return `${normalized.slice(0, limit - 3)}...`;
 }
 
-export class NedDiscordBot {
+const activityTypeMap: Record<BotActivityType, ActivityType> = {
+  playing: ActivityType.Playing,
+  watching: ActivityType.Watching,
+  listening: ActivityType.Listening,
+  competing: ActivityType.Competing,
+};
+
+export class NedDiscordBot implements StatusController {
   private readonly client: Client;
   private readonly token: string;
   private readonly masterId: string;
@@ -65,6 +78,14 @@ export class NedDiscordBot {
   private readonly onReadyCallback: (() => void | Promise<void>) | undefined;
   private ownerDmChannel: DMChannel | undefined;
   private greetingSent = false;
+  private lastPresence:
+    | {
+        readonly status: BotPresenceStatus;
+        readonly activityName?: string;
+        readonly activityType?: BotActivityType;
+      }
+    | undefined;
+  private lastStatusUpdateMs = 0;
 
   constructor(options: DiscordBotOptions) {
     this.token = resolveDiscordToken(options.token);
@@ -178,6 +199,84 @@ export class NedDiscordBot {
       return undefined;
     }
     return this.createTurnCallbacks(this.ownerDmChannel);
+  }
+
+  setStatus(request: StatusUpdateRequest): StatusUpdateResult {
+    if (!this.client.isReady() || !this.client.user) {
+      return { ok: false, error: "Discord client is not ready." };
+    }
+
+    const nextStatus = request.status ?? this.lastPresence?.status ?? "online";
+    const nextActivityName = request.clearActivity
+      ? undefined
+      : (request.activityName ?? this.lastPresence?.activityName);
+    const nextActivityType = request.clearActivity
+      ? undefined
+      : nextActivityName
+        ? (request.activityType ?? this.lastPresence?.activityType ?? "playing")
+        : undefined;
+
+    if (
+      this.lastPresence &&
+      this.lastPresence.status === nextStatus &&
+      this.lastPresence.activityName === nextActivityName &&
+      this.lastPresence.activityType === nextActivityType
+    ) {
+      return {
+        ok: true,
+        status: nextStatus,
+        activity_name: nextActivityName,
+        activity_type: nextActivityType,
+        cleared: request.clearActivity ?? false,
+        unchanged: true,
+      };
+    }
+
+    const nowMs = Date.now();
+    if (nowMs - this.lastStatusUpdateMs < 5000) {
+      return {
+        ok: false,
+        error:
+          "Status updates are rate-limited; wait a few seconds before updating again.",
+      };
+    }
+
+    try {
+      this.client.user.setPresence({
+        status: nextStatus,
+        activities: nextActivityName
+          ? [
+              {
+                name: nextActivityName,
+                type: activityTypeMap[nextActivityType ?? "playing"],
+              },
+            ]
+          : [],
+      });
+      this.lastPresence = {
+        status: nextStatus,
+        activityName: nextActivityName,
+        activityType: nextActivityType,
+      };
+      this.lastStatusUpdateMs = nowMs;
+      logger.info(`Updated Discord presence (${nextStatus})`, {
+        subsystem: "discord",
+      });
+      return {
+        ok: true,
+        status: nextStatus,
+        activity_name: nextActivityName,
+        activity_type: nextActivityType,
+        cleared: request.clearActivity ?? false,
+        unchanged: false,
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      logger.error("Failed to update Discord presence", err, {
+        subsystem: "discord",
+      });
+      return { ok: false, error: msg };
+    }
   }
 
   private async onMessage(message: Message): Promise<void> {

@@ -48,6 +48,16 @@ export type {
 } from "./TaskTool.ts";
 export { createTimeTool, timeToolInputSchema } from "./TimeTool.ts";
 export type { TimeToolInput, TimeToolOutput } from "./TimeTool.ts";
+export { createStatusTool, statusToolInputSchema } from "./StatusTool.ts";
+export type {
+  BotActivityType,
+  BotPresenceStatus,
+  StatusController,
+  StatusToolInput,
+  StatusToolOptions,
+  StatusUpdateRequest,
+  StatusUpdateResult,
+} from "./StatusTool.ts";
 export {
   createWorkspaceTool,
   workspaceToolInputSchema,

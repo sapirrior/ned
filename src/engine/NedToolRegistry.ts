@@ -12,11 +12,13 @@ import {
   createHistoryTool,
   createMemoryTool,
   createReactTool,
+  createStatusTool,
   createTaskTool,
   createTimeTool,
   createWorkspaceTool,
   type ReactPayload,
   type ReactSender,
+  type StatusController,
 } from "../tools/index.ts";
 import type { WorkspaceService } from "../workspace/index.ts";
 
@@ -31,6 +33,7 @@ export interface NedToolRegistryDependencies {
   readonly workspaceService: WorkspaceService;
   readonly getArtifactSender: () => ArtifactSender | undefined;
   readonly getReactSender: () => ReactSender | undefined;
+  readonly getStatusController?: () => StatusController | undefined;
 }
 
 export function createNedToolRegistry(
@@ -94,6 +97,14 @@ export function createNedToolRegistry(
       },
     }),
   );
+
+  if (deps.getStatusController) {
+    registry.register(
+      createStatusTool({
+        getController: deps.getStatusController,
+      }),
+    );
+  }
 
   return registry;
 }

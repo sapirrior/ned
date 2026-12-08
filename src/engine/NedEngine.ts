@@ -32,6 +32,7 @@ import {
   ensureMemoryFiles,
   type ReactSender,
   readAllMemories,
+  type StatusController,
 } from "../tools/index.ts";
 import { WorkspaceService } from "../workspace/index.ts";
 import { createNedToolRegistry } from "./NedToolRegistry.ts";
@@ -52,6 +53,7 @@ export interface NedEngineOptions {
   readonly threadStore?: FileThreadStore;
   readonly taskStore?: TaskStore;
   readonly workspaceService?: WorkspaceService;
+  readonly getStatusController?: () => StatusController | undefined;
   readonly initialMessages?: readonly ModelMessage[];
   readonly initialTurnCount?: number;
 }
@@ -210,6 +212,7 @@ export class NedEngine implements TurnDispatcher {
       workspaceService: this.workspace,
       getArtifactSender: () => this.activeArtifactSender,
       getReactSender: () => this.activeReactSender,
+      getStatusController: options.getStatusController,
     });
 
     this.engine = this.createAgentEngine(
