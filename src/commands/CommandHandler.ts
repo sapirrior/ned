@@ -1,46 +1,46 @@
-import { command_prefix } from "../constants/index.ts";
-import type { ned_engine } from "../engine/index.ts";
-import { is_valid_effort } from "../settings/index.ts";
-import { read_all_memories, resolve_memory_file_path } from "../tools/index.ts";
+import { commandPrefix } from "../constants/index.ts";
+import type { TurnDispatcher } from "../engine/index.ts";
+import { isValidEffort } from "../settings/index.ts";
+import { readAllMemories, resolveMemoryFilePath } from "../tools/index.ts";
 
-export interface command_result {
+export interface CommandResult {
   readonly handled: boolean;
   readonly ignored: boolean;
   readonly reply: string;
 }
 
-export function is_command_message(content: string): boolean {
-  return content.trimStart().startsWith(command_prefix);
+export function isCommandMessage(content: string): boolean {
+  return content.trimStart().startsWith(commandPrefix);
 }
 
-export async function handle_command(
-  raw_content: string,
-  engine: ned_engine,
-): Promise<command_result> {
-  const trimmed = raw_content.trim();
-  if (!trimmed.startsWith(command_prefix)) {
+export async function handleCommand(
+  rawContent: string,
+  engine: TurnDispatcher,
+): Promise<CommandResult> {
+  const trimmed = rawContent.trim();
+  if (!trimmed.startsWith(commandPrefix)) {
     return { handled: false, ignored: false, reply: "" };
   }
 
-  const body = trimmed.slice(command_prefix.length).trim();
+  const body = trimmed.slice(commandPrefix.length).trim();
   if (!body) {
-    return engine.is_busy
+    return engine.isBusy
       ? { handled: true, ignored: true, reply: "" }
       : { handled: true, ignored: false, reply: "Unknown command." };
   }
 
-  const first_space = body.search(/\s/);
+  const firstSpace = body.search(/\s/);
   const name = (
-    first_space === -1 ? body : body.slice(0, first_space)
+    firstSpace === -1 ? body : body.slice(0, firstSpace)
   ).toLowerCase();
-  const arg = first_space === -1 ? "" : body.slice(first_space + 1).trim();
+  const arg = firstSpace === -1 ? "" : body.slice(firstSpace + 1).trim();
 
-  if (engine.is_busy && name !== "stop") {
+  if (engine.isBusy && name !== "stop") {
     return { handled: true, ignored: true, reply: "" };
   }
 
   if (name === "stop") {
-    if (!engine.is_busy) {
+    if (!engine.isBusy) {
       return {
         handled: true,
         ignored: false,
@@ -57,7 +57,7 @@ export async function handle_command(
 
   if (name === "reset") {
     try {
-      await engine.reset_chat();
+      await engine.resetChat();
       return { handled: true, ignored: false, reply: "Transcript reset." };
     } catch (err) {
       return {
@@ -69,9 +69,9 @@ export async function handle_command(
   }
 
   if (name === "soul") {
-    const home_dir = engine.get_home_dir();
+    const homeDir = engine.getHomeDir();
     if (!arg) {
-      const memories = await read_all_memories(home_dir);
+      const memories = await readAllMemories(homeDir);
       return {
         handled: true,
         ignored: false,
@@ -79,8 +79,8 @@ export async function handle_command(
       };
     }
 
-    const soul_path = resolve_memory_file_path(home_dir, "soul");
-    await Bun.write(soul_path, arg);
+    const soulPath = resolveMemoryFilePath(homeDir, "soul");
+    await Bun.write(soulPath, arg);
     return {
       handled: true,
       ignored: false,
@@ -98,7 +98,7 @@ export async function handle_command(
     }
 
     try {
-      const updated = await engine.set_model(arg);
+      const updated = await engine.setModel(arg);
       return {
         handled: true,
         ignored: false,
@@ -123,7 +123,7 @@ export async function handle_command(
     }
 
     const normalized = arg.toLowerCase();
-    if (!is_valid_effort(normalized)) {
+    if (!isValidEffort(normalized)) {
       return {
         handled: true,
         ignored: false,
@@ -132,7 +132,7 @@ export async function handle_command(
       };
     }
 
-    await engine.set_effort(normalized);
+    await engine.setEffort(normalized);
     return {
       handled: true,
       ignored: false,
@@ -141,14 +141,14 @@ export async function handle_command(
   }
 
   if (name === "context") {
-    const info = await engine.get_context_info();
+    const info = await engine.getContextInfo();
     const reasoning =
       info.usage.reasoningTokens !== undefined && info.usage.reasoningTokens > 0
         ? ` | **Reasoning:** ${info.usage.reasoningTokens}`
         : "";
     const lines = [
       `**Model:** \`${info.model}\` | **Effort:** \`${info.effort}\``,
-      `**Context:** ${info.user_messages} user | ${info.assistant_messages} assistant | ${info.tool_calls} tool calls | ${info.total_messages} total`,
+      `**Context:** ${info.userMessages} user | ${info.assistantMessages} assistant | ${info.toolCalls} tool calls | ${info.totalMessages} total`,
       `**Tokens (active thread):** ${info.usage.totalTokens} total (${info.usage.promptTokens} in / ${info.usage.completionTokens} out)${reasoning}`,
     ];
     return {
@@ -161,6 +161,6 @@ export async function handle_command(
   return {
     handled: true,
     ignored: false,
-    reply: `Unknown command: \`${command_prefix}${name}\``,
+    reply: `Unknown command: \`${commandPrefix}${name}\``,
   };
 }

@@ -1,21 +1,21 @@
 import type { AgentTool, ToolExecutionContext } from "@amaranthic/hernex";
 import { z } from "zod";
 
-export interface artifact_payload {
+export interface ArtifactPayload {
   readonly filename: string;
   readonly content: string;
   readonly caption?: string;
 }
 
-export type artifact_sender = (
-  artifact: artifact_payload,
+export type ArtifactSender = (
+  artifact: ArtifactPayload,
 ) => Promise<void> | void;
 
-export interface artifact_tool_options {
-  readonly on_send?: artifact_sender;
+export interface ArtifactToolOptions {
+  readonly onSend?: ArtifactSender;
 }
 
-export const artifact_tool_input_schema = z.object({
+export const artifactToolInputSchema = z.object({
   filename: z
     .string()
     .min(1)
@@ -27,9 +27,9 @@ export const artifact_tool_input_schema = z.object({
     .describe("Optional short message to accompany the file."),
 });
 
-export type artifact_tool_input = z.infer<typeof artifact_tool_input_schema>;
+export type ArtifactToolInput = z.infer<typeof artifactToolInputSchema>;
 
-export interface artifact_tool_output {
+export interface ArtifactToolOutput {
   readonly ok: boolean;
   readonly filename: string;
   readonly bytes: number;
@@ -37,7 +37,7 @@ export interface artifact_tool_output {
   readonly error?: string;
 }
 
-export function sanitize_artifact_filename(raw: string): string {
+export function sanitizeArtifactFilename(raw: string): string {
   const base = raw
     .trim()
     .replace(/\\/g, "/")
@@ -52,24 +52,24 @@ export function sanitize_artifact_filename(raw: string): string {
   return base;
 }
 
-export function create_artifact_tool(
-  options: artifact_tool_options = {},
-): AgentTool<typeof artifact_tool_input_schema, artifact_tool_output> {
+export function createArtifactTool(
+  options: ArtifactToolOptions = {},
+): AgentTool<typeof artifactToolInputSchema, ArtifactToolOutput> {
   return {
     name: "artifact",
     description:
       "Create a file in memory and immediately send it to the user as an attachment. " +
       "Use this for long documents, reports, code snippets, CSVs, JSON, or any downloadable file.",
-    inputSchema: artifact_tool_input_schema,
+    inputSchema: artifactToolInputSchema,
 
     async execute(
-      parameters: artifact_tool_input,
+      parameters: ArtifactToolInput,
       _context: ToolExecutionContext,
-    ): Promise<artifact_tool_output> {
-      const filename = sanitize_artifact_filename(parameters.filename);
+    ): Promise<ArtifactToolOutput> {
+      const filename = sanitizeArtifactFilename(parameters.filename);
       const bytes = Buffer.byteLength(parameters.content, "utf8");
 
-      if (!options.on_send) {
+      if (!options.onSend) {
         return {
           ok: false,
           filename,
@@ -79,7 +79,7 @@ export function create_artifact_tool(
         };
       }
 
-      await options.on_send({
+      await options.onSend({
         filename,
         content: parameters.content,
         caption: parameters.caption?.trim() || undefined,

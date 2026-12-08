@@ -1,44 +1,44 @@
 import { Database } from "bun:sqlite";
-import { default_home_dir } from "../constants/index.ts";
+import { defaultHomeDir } from "../constants/index.ts";
 
-export type history_role = "user" | "assistant" | "tool_call" | "tool_result";
+export type HistoryRole = "user" | "assistant" | "tool_call" | "tool_result";
 
-export interface history_entry_input {
-  readonly role: history_role;
+export interface HistoryEntryInput {
+  readonly role: HistoryRole;
   readonly content: string;
-  readonly discord_message_id?: string | null;
+  readonly discordMessageId?: string | null;
 }
 
-export interface history_message {
+export interface HistoryMessage {
   readonly id: number;
-  readonly role: history_role;
+  readonly role: HistoryRole;
   readonly content: string;
   readonly discord_message_id: string | null;
   readonly created_at: string;
 }
 
-export interface history_search_result extends history_message {
+export interface HistorySearchResult extends HistoryMessage {
   readonly snippet: string;
 }
 
-export interface history_read_options {
-  readonly start_id?: number;
-  readonly end_id?: number;
-  readonly around_id?: number;
+export interface HistoryReadOptions {
+  readonly startId?: number;
+  readonly endId?: number;
+  readonly aroundId?: number;
   readonly limit?: number;
 }
 
-export interface history_store_options {
-  readonly home_dir?: string;
-  readonly db_path?: string;
+export interface HistoryStoreOptions {
+  readonly homeDir?: string;
+  readonly dbPath?: string;
 }
 
-export function resolve_history_db_path(home_dir: string): string {
-  const base = home_dir.replace(/\/+$/, "");
+export function resolveHistoryDbPath(homeDir: string): string {
+  const base = homeDir.replace(/\/+$/, "");
   return `${base}/history.db`;
 }
 
-function sanitize_fts_query(raw: string): string {
+function sanitizeFtsQuery(raw: string): string {
   const tokens = raw
     .trim()
     .split(/\s+/)
@@ -47,17 +47,17 @@ function sanitize_fts_query(raw: string): string {
   return tokens.map((t) => `"${t}"`).join(" ");
 }
 
-export class history_store {
+export class HistoryStore {
   private readonly db: Database;
 
-  constructor(db_path: string) {
-    this.db = new Database(db_path, { create: true });
+  constructor(dbPath: string) {
+    this.db = new Database(dbPath, { create: true });
     this.db.run("PRAGMA journal_mode = WAL;");
     this.db.run("PRAGMA synchronous = NORMAL;");
-    this.init_schema();
+    this.initSchema();
   }
 
-  private init_schema(): void {
+  private initSchema(): void {
     this.db.run(`
       CREATE TABLE IF NOT EXISTS messages (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -96,19 +96,19 @@ export class history_store {
     `);
   }
 
-  append_message(
-    role: history_role,
+  appendMessage(
+    role: HistoryRole,
     content: string,
-    discord_message_id: string | null = null,
-  ): history_message {
-    const created_at = new Date().toISOString();
+    discordMessageId: string | null = null,
+  ): HistoryMessage {
+    const createdAt = new Date().toISOString();
     const stmt = this.db.prepare<
       { id: number },
-      [history_role, string, string | null, string]
+      [HistoryRole, string, string | null, string]
     >(
       "INSERT INTO messages (role, content, discord_message_id, created_at) VALUES (?, ?, ?, ?) RETURNING id;",
     );
-    const row = stmt.get(role, content, discord_message_id, created_at);
+    const row = stmt.get(role, content, discordMessageId, createdAt);
     if (!row) {
       throw new Error("Failed to insert message into history.db");
     }
@@ -116,23 +116,23 @@ export class history_store {
       id: row.id,
       role,
       content,
-      discord_message_id,
-      created_at,
+      discord_message_id: discordMessageId,
+      created_at: createdAt,
     };
   }
 
-  append_entries(
-    entries: readonly history_entry_input[],
-  ): readonly history_message[] {
+  appendEntries(
+    entries: readonly HistoryEntryInput[],
+  ): readonly HistoryMessage[] {
     if (entries.length === 0) return [];
     const tx = this.db.transaction(() => {
-      const saved: history_message[] = [];
+      const saved: HistoryMessage[] = [];
       for (const entry of entries) {
         saved.push(
-          this.append_message(
+          this.appendMessage(
             entry.role,
             entry.content,
-            entry.discord_message_id ?? null,
+            entry.discordMessageId ?? null,
           ),
         );
       }
@@ -141,13 +141,13 @@ export class history_store {
     return tx();
   }
 
-  append_exchange(
-    user_content: string,
-    assistant_content: string,
-  ): { readonly user: history_message; readonly assistant: history_message } {
-    const [user, assistant] = this.append_entries([
-      { role: "user", content: user_content },
-      { role: "assistant", content: assistant_content },
+  appendExchange(
+    userContent: string,
+    assistantContent: string,
+  ): { readonly user: HistoryMessage; readonly assistant: HistoryMessage } {
+    const [user, assistant] = this.appendEntries([
+      { role: "user", content: userContent },
+      { role: "assistant", content: assistantContent },
     ]);
     return { user: user!, assistant: assistant! };
   }
@@ -159,12 +159,12 @@ export class history_store {
     return row?.total ?? 0;
   }
 
-  search(query: string, limit = 10): readonly history_search_result[] {
-    const safe_limit = Math.max(1, Math.min(50, Math.trunc(limit)));
-    const fts_query = sanitize_fts_query(query);
+  search(query: string, limit = 10): readonly HistorySearchResult[] {
+    const safeLimit = Math.max(1, Math.min(50, Math.trunc(limit)));
+    const ftsQuery = sanitizeFtsQuery(query);
 
-    if (fts_query) {
-      const stmt = this.db.prepare<history_search_result, [string, number]>(`
+    if (ftsQuery) {
+      const stmt = this.db.prepare<HistorySearchResult, [string, number]>(`
         SELECT
           m.id,
           m.role,
@@ -178,37 +178,37 @@ export class history_store {
         ORDER BY m.id DESC
         LIMIT ?;
       `);
-      return stmt.all(fts_query, safe_limit);
+      return stmt.all(ftsQuery, safeLimit);
     }
 
     const trimmed = query.trim();
     if (!trimmed) return [];
 
-    const like_stmt = this.db.prepare<history_message, [string, number]>(`
+    const likeStmt = this.db.prepare<HistoryMessage, [string, number]>(`
       SELECT id, role, content, discord_message_id, created_at
       FROM messages
       WHERE content LIKE ?
       ORDER BY id DESC
       LIMIT ?;
     `);
-    return like_stmt.all(`%${trimmed}%`, safe_limit).map((row) => ({
+    return likeStmt.all(`%${trimmed}%`, safeLimit).map((row) => ({
       ...row,
       snippet: row.content.slice(0, 160),
     }));
   }
 
-  read_range(options: history_read_options = {}): readonly history_message[] {
-    const safe_limit = Math.max(
+  readRange(options: HistoryReadOptions = {}): readonly HistoryMessage[] {
+    const safeLimit = Math.max(
       1,
       Math.min(100, Math.trunc(options.limit ?? 20)),
     );
 
-    if (options.around_id !== undefined) {
-      const half = Math.floor(safe_limit / 2);
-      const start = Math.max(1, Math.trunc(options.around_id) - half);
-      const end = Math.trunc(options.around_id) + half;
+    if (options.aroundId !== undefined) {
+      const half = Math.floor(safeLimit / 2);
+      const start = Math.max(1, Math.trunc(options.aroundId) - half);
+      const end = Math.trunc(options.aroundId) + half;
       return this.db
-        .prepare<history_message, [number, number, number]>(
+        .prepare<HistoryMessage, [number, number, number]>(
           `
           SELECT id, role, content, discord_message_id, created_at
           FROM messages
@@ -217,14 +217,14 @@ export class history_store {
           LIMIT ?;
         `,
         )
-        .all(start, end, safe_limit);
+        .all(start, end, safeLimit);
     }
 
-    if (options.start_id !== undefined || options.end_id !== undefined) {
-      const start = Math.max(1, Math.trunc(options.start_id ?? 1));
-      const end = Math.trunc(options.end_id ?? Number.MAX_SAFE_INTEGER);
+    if (options.startId !== undefined || options.endId !== undefined) {
+      const start = Math.max(1, Math.trunc(options.startId ?? 1));
+      const end = Math.trunc(options.endId ?? Number.MAX_SAFE_INTEGER);
       return this.db
-        .prepare<history_message, [number, number, number]>(
+        .prepare<HistoryMessage, [number, number, number]>(
           `
           SELECT id, role, content, discord_message_id, created_at
           FROM messages
@@ -233,11 +233,11 @@ export class history_store {
           LIMIT ?;
         `,
         )
-        .all(start, end, safe_limit);
+        .all(start, end, safeLimit);
     }
 
     const rows = this.db
-      .prepare<history_message, [number]>(
+      .prepare<HistoryMessage, [number]>(
         `
         SELECT id, role, content, discord_message_id, created_at
         FROM messages
@@ -245,7 +245,7 @@ export class history_store {
         LIMIT ?;
       `,
       )
-      .all(safe_limit);
+      .all(safeLimit);
     return rows.reverse();
   }
 
@@ -254,16 +254,15 @@ export class history_store {
   }
 }
 
-export async function create_history_store(
-  options: history_store_options = {},
-): Promise<history_store> {
-  const db_path =
-    options.db_path ??
-    resolve_history_db_path(options.home_dir ?? default_home_dir);
+export async function createHistoryStore(
+  options: HistoryStoreOptions = {},
+): Promise<HistoryStore> {
+  const dbPath =
+    options.dbPath ?? resolveHistoryDbPath(options.homeDir ?? defaultHomeDir);
 
-  if (!(await Bun.file(db_path).exists())) {
-    await Bun.write(db_path, "");
+  if (!(await Bun.file(dbPath).exists())) {
+    await Bun.write(dbPath, "");
   }
 
-  return new history_store(db_path);
+  return new HistoryStore(dbPath);
 }

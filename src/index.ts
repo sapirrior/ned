@@ -1,28 +1,39 @@
-import { create_discord_bot } from "./discord/index.ts";
-import { create_ned_engine } from "./engine/index.ts";
+import { createApplication } from "./app/index.ts";
 import { logger } from "./logger/index.ts";
 
 async function main(): Promise<void> {
-  const engine = await create_ned_engine();
-  const bot = create_discord_bot({ engine });
+  const app = createApplication();
 
-  const shutdown = async (signal: string): Promise<void> => {
-    logger.log(`Received ${signal}, shutting down...`);
-    await bot.stop();
-    process.exit(0);
+  const shutdown = (signal: string): void => {
+    void app
+      .stop(`Received ${signal}, shutting down...`)
+      .then(() => {
+        process.exitCode = 0;
+      })
+      .catch((err) => {
+        logger.error("Error during shutdown", err);
+        process.exitCode = 1;
+      });
   };
 
-  process.on("SIGINT", () => {
-    void shutdown("SIGINT");
-  });
-  process.on("SIGTERM", () => {
-    void shutdown("SIGTERM");
+  process.on("SIGINT", () => shutdown("SIGINT"));
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+
+  process.on("unhandledRejection", (reason) => {
+    logger.error("Unhandled promise rejection", reason);
   });
 
-  await bot.start();
+  process.on("uncaughtException", (err) => {
+    logger.error("Uncaught exception, shutting down", err);
+    void app.stop("Uncaught exception").finally(() => {
+      process.exitCode = 1;
+    });
+  });
+
+  await app.start();
 }
 
 main().catch((err) => {
   logger.error("Fatal startup error", err);
-  process.exit(1);
+  process.exitCode = 1;
 });

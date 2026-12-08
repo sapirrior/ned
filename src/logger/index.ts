@@ -1,2 +1,2 @@
-export { create_logger, logger, ned_logger } from "./logger.ts";
-export type { log_level, logger_options } from "./logger.ts";
+export { createLogger, logger, NedLogger } from "./Logger.ts";
+export type { LoggerOptions, LogLevel } from "./Logger.ts";

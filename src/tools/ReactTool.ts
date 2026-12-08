@@ -1,13 +1,13 @@
 import type { AgentTool, ToolExecutionContext } from "@amaranthic/hernex";
 import { z } from "zod";
 
-export interface react_payload {
+export interface ReactPayload {
   readonly emoji: string;
-  readonly message_text?: string;
-  readonly message_id?: string;
+  readonly messageText?: string;
+  readonly messageId?: string;
 }
 
-export interface react_result {
+export interface ReactResult {
   readonly ok: boolean;
   readonly emoji: string;
   readonly matched_message_id?: string;
@@ -16,15 +16,15 @@ export interface react_result {
   readonly error?: string;
 }
 
-export type react_sender = (
-  payload: react_payload,
-) => Promise<react_result> | react_result;
+export type ReactSender = (
+  payload: ReactPayload,
+) => Promise<ReactResult> | ReactResult;
 
-export interface react_tool_options {
-  readonly on_react?: react_sender;
+export interface ReactToolOptions {
+  readonly onReact?: ReactSender;
 }
 
-export const react_tool_input_schema = z.object({
+export const reactToolInputSchema = z.object({
   emoji: z
     .string()
     .min(1)
@@ -41,7 +41,7 @@ export const react_tool_input_schema = z.object({
     .describe("Optional Discord message ID if already known."),
 });
 
-export type react_tool_input = z.infer<typeof react_tool_input_schema>;
+export type ReactToolInput = z.infer<typeof reactToolInputSchema>;
 
 function bigrams(text: string): Map<string, number> {
   const map = new Map<string, number>();
@@ -56,93 +56,93 @@ function bigrams(text: string): Map<string, number> {
   return map;
 }
 
-export function string_similarity(a: string, b: string): number {
-  const norm_a = a.replace(/\s+/g, " ").trim().toLowerCase();
-  const norm_b = b.replace(/\s+/g, " ").trim().toLowerCase();
-  if (!norm_a || !norm_b) return 0;
-  if (norm_a === norm_b) return 1;
+export function stringSimilarity(a: string, b: string): number {
+  const normA = a.replace(/\s+/g, " ").trim().toLowerCase();
+  const normB = b.replace(/\s+/g, " ").trim().toLowerCase();
+  if (!normA || !normB) return 0;
+  if (normA === normB) return 1;
 
-  const grams_a = bigrams(norm_a);
-  const grams_b = bigrams(norm_b);
+  const gramsA = bigrams(normA);
+  const gramsB = bigrams(normB);
   let intersection = 0;
-  let total_a = 0;
-  let total_b = 0;
+  let totalA = 0;
+  let totalB = 0;
 
-  for (const count of grams_a.values()) total_a += count;
-  for (const count of grams_b.values()) total_b += count;
+  for (const count of gramsA.values()) totalA += count;
+  for (const count of gramsB.values()) totalB += count;
 
-  for (const [gram, count_a] of grams_a) {
-    const count_b = grams_b.get(gram);
-    if (count_b) {
-      intersection += Math.min(count_a, count_b);
+  for (const [gram, countA] of gramsA) {
+    const countB = gramsB.get(gram);
+    if (countB) {
+      intersection += Math.min(countA, countB);
     }
   }
 
-  return (2 * intersection) / (total_a + total_b);
+  return (2 * intersection) / (totalA + totalB);
 }
 
-export interface matchable_message {
+export interface MatchableMessage {
   readonly id: string;
   readonly content: string;
 }
 
-export interface matched_message_result<T extends matchable_message> {
+export interface MatchedMessageResult<T extends MatchableMessage> {
   readonly message: T;
-  readonly match_type: "exact" | "substring" | "fuzzy";
+  readonly matchType: "exact" | "substring" | "fuzzy";
 }
 
-export function find_best_message_match<T extends matchable_message>(
+export function findBestMessageMatch<T extends MatchableMessage>(
   messages: readonly T[],
   query: string,
-): matched_message_result<T> | undefined {
+): MatchedMessageResult<T> | undefined {
   const needle = query.replace(/\s+/g, " ").trim().toLowerCase();
   if (!needle) return undefined;
 
   for (const msg of messages) {
     const hay = msg.content.replace(/\s+/g, " ").trim().toLowerCase();
     if (hay === needle) {
-      return { message: msg, match_type: "exact" };
+      return { message: msg, matchType: "exact" };
     }
   }
 
   for (const msg of messages) {
     const hay = msg.content.replace(/\s+/g, " ").trim().toLowerCase();
     if (hay.includes(needle) || (hay.length >= 6 && needle.includes(hay))) {
-      return { message: msg, match_type: "substring" };
+      return { message: msg, matchType: "substring" };
     }
   }
 
-  let best_msg: T | undefined;
-  let best_score = 0;
+  let bestMsg: T | undefined;
+  let bestScore = 0;
   for (const msg of messages) {
-    const score = string_similarity(needle, msg.content);
-    if (score > best_score) {
-      best_score = score;
-      best_msg = msg;
+    const score = stringSimilarity(needle, msg.content);
+    if (score > bestScore) {
+      bestScore = score;
+      bestMsg = msg;
     }
   }
 
-  if (best_msg && best_score >= 0.35) {
-    return { message: best_msg, match_type: "fuzzy" };
+  if (bestMsg && bestScore >= 0.35) {
+    return { message: bestMsg, matchType: "fuzzy" };
   }
 
   return undefined;
 }
 
-export function create_react_tool(
-  options: react_tool_options = {},
-): AgentTool<typeof react_tool_input_schema, react_result> {
+export function createReactTool(
+  options: ReactToolOptions = {},
+): AgentTool<typeof reactToolInputSchema, ReactResult> {
   return {
     name: "react",
     description:
       "Add an emoji reaction to a message in the DM chat. " +
       "Provide message_text (matched exactly or mostly against recent messages) or message_id, plus emoji.",
-    inputSchema: react_tool_input_schema,
+    inputSchema: reactToolInputSchema,
 
     async execute(
-      parameters: react_tool_input,
+      parameters: ReactToolInput,
       _context: ToolExecutionContext,
-    ): Promise<react_result> {
+    ): Promise<ReactResult> {
       const emoji = parameters.emoji.trim();
       if (!emoji) {
         return {
@@ -160,7 +160,7 @@ export function create_react_tool(
         };
       }
 
-      if (!options.on_react) {
+      if (!options.onReact) {
         return {
           ok: false,
           emoji,
@@ -168,10 +168,10 @@ export function create_react_tool(
         };
       }
 
-      return await options.on_react({
+      return await options.onReact({
         emoji,
-        message_text: parameters.message_text?.trim() || undefined,
-        message_id: parameters.message_id?.trim() || undefined,
+        messageText: parameters.message_text?.trim() || undefined,
+        messageId: parameters.message_id?.trim() || undefined,
       });
     },
   };

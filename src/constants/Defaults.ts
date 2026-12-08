@@ -1,6 +1,7 @@
+import { resolve } from "node:path";
 import type { AgentReasoningLevel } from "@amaranthic/hernex";
 
-const valid_efforts: readonly AgentReasoningLevel[] = [
+const validEfforts: readonly AgentReasoningLevel[] = [
   "provider-default",
   "none",
   "minimal",
@@ -11,22 +12,22 @@ const valid_efforts: readonly AgentReasoningLevel[] = [
   "max",
 ];
 
-function parse_positive_int(raw: string | undefined, fallback: number): number {
+function parsePositiveInt(raw: string | undefined, fallback: number): number {
   if (!raw) return fallback;
   const parsed = Number.parseInt(raw.trim(), 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
-function parse_effort(
+function parseEffort(
   raw: string | undefined,
   fallback: AgentReasoningLevel,
 ): AgentReasoningLevel {
   if (!raw) return fallback;
   const normalized = raw.trim() as AgentReasoningLevel;
-  return valid_efforts.includes(normalized) ? normalized : fallback;
+  return validEfforts.includes(normalized) ? normalized : fallback;
 }
 
-function parse_embed_color(raw: string | undefined, fallback: number): number {
+function parseEmbedColor(raw: string | undefined, fallback: number): number {
   if (!raw) return fallback;
   const cleaned = raw.trim().replace(/^#/, "");
   const parsed = Number.parseInt(cleaned, 16);
@@ -35,32 +36,35 @@ function parse_embed_color(raw: string | undefined, fallback: number): number {
     : fallback;
 }
 
-const resolved_default_home_dir = Bun.fileURLToPath(
-  new URL("../../.ned", import.meta.url),
-);
+export function resolveHomeDir(override?: string): string {
+  const fromOverride = override?.trim();
+  if (fromOverride) return resolve(fromOverride);
+  const fromEnv = Bun.env.NED_HOME_DIR?.trim();
+  if (fromEnv) return resolve(fromEnv);
+  return resolve(process.cwd(), ".ned");
+}
 
-export const default_home_dir =
-  Bun.env.NED_HOME_DIR?.trim() || resolved_default_home_dir;
+export const defaultHomeDir = resolveHomeDir();
 
-export const ned_discord_token = Bun.env.NED_DISCORD_TOKEN?.trim() || "";
-export const ned_master_id = Bun.env.NED_MASTER_ID?.trim() || "";
+export const nedDiscordToken = Bun.env.NED_DISCORD_TOKEN?.trim() || "";
+export const nedMasterId = Bun.env.NED_MASTER_ID?.trim() || "";
 
-export const memory_char_limit = parse_positive_int(
+export const memoryCharLimit = parsePositiveInt(
   Bun.env.NED_MEMORY_CHAR_LIMIT,
   2200,
 );
-export const user_char_limit = parse_positive_int(
+export const userCharLimit = parsePositiveInt(
   Bun.env.NED_USER_CHAR_LIMIT,
   1400,
 );
 
-export const default_model = Bun.env.NED_MODEL?.trim() || "dummy";
-export const default_effort = parse_effort(Bun.env.NED_EFFORT, "medium");
+export const defaultModel = Bun.env.NED_MODEL?.trim() || "dummy";
+export const defaultEffort = parseEffort(Bun.env.NED_EFFORT, "medium");
 
-export const embed_color = parse_embed_color(Bun.env.NED_EMBED_COLOR, 0xff92ac);
-export const command_prefix = Bun.env.NED_COMMAND_PREFIX?.trim() || "!";
+export const embedColor = parseEmbedColor(Bun.env.NED_EMBED_COLOR, 0xff92ac);
+export const commandPrefix = Bun.env.NED_COMMAND_PREFIX?.trim() || "!";
 
-export const default_provider_base_urls: Readonly<Record<string, string>> = {
+export const defaultProviderBaseUrls: Readonly<Record<string, string>> = {
   anthropic: "https://api.anthropic.com/v1",
   google: "https://generativelanguage.googleapis.com/v1beta",
   openai: "https://api.openai.com/v1",
@@ -77,7 +81,7 @@ export const default_provider_base_urls: Readonly<Record<string, string>> = {
   compatible: "http://localhost:8080/v1",
 };
 
-export const provider_env_keys: Readonly<Record<string, readonly string[]>> = {
+export const providerEnvKeys: Readonly<Record<string, readonly string[]>> = {
   anthropic: ["ANTHROPIC_API_KEY"],
   google: ["GOOGLE_GENERATIVE_AI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"],
   openai: ["OPENAI_API_KEY"],
@@ -94,7 +98,7 @@ export const provider_env_keys: Readonly<Record<string, readonly string[]>> = {
   compatible: ["COMPATIBLE_API_KEY", "OPENAI_API_KEY"],
 };
 
-export const canonical_provider_ids: Readonly<Record<string, string>> = {
+export const canonicalProviderIds: Readonly<Record<string, string>> = {
   anthropic: "anthropic",
   google: "google",
   openai: "openai",
