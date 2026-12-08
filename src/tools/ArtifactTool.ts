@@ -1,77 +1,147 @@
+import { lstat } from "node:fs/promises";
+import { basename } from "node:path";
 import type { AgentTool, ToolExecutionContext } from "@amaranthic/hernex";
 import { z } from "zod";
+import { defaultWorkspaceMaxUploadBytes } from "../constants/index.ts";
+import type { WorkspaceService } from "../workspace/index.ts";
 
 export interface ArtifactPayload {
+  readonly filePath: string;
+  readonly workspacePath: string;
   readonly filename: string;
-  readonly content: string;
+  readonly bytes: number;
   readonly caption?: string;
+}
+
+export interface ArtifactDeliveryResult {
+  readonly messageId?: string;
 }
 
 export type ArtifactSender = (
   artifact: ArtifactPayload,
-) => Promise<void> | void;
+) => Promise<ArtifactDeliveryResult | void> | ArtifactDeliveryResult | void;
 
 export interface ArtifactToolOptions {
+  readonly workspace: WorkspaceService;
+  readonly maxBytes?: number;
   readonly onSend?: ArtifactSender;
 }
 
 export const artifactToolInputSchema = z.object({
-  filename: z
+  workspace_path: z
     .string()
     .min(1)
-    .describe("File name with extension, e.g. report.md or data.json."),
-  content: z.string().describe("Full text content of the file to send."),
+    .describe(
+      "Relative path to an existing file inside workspace/, e.g. 'reports/summary.md'.",
+    ),
   caption: z
     .string()
     .optional()
-    .describe("Optional short message to accompany the file."),
+    .describe("Optional short message to accompany the attachment."),
 });
 
 export type ArtifactToolInput = z.infer<typeof artifactToolInputSchema>;
 
 export interface ArtifactToolOutput {
   readonly ok: boolean;
+  readonly workspace_path: string;
   readonly filename: string;
   readonly bytes: number;
   readonly sent: boolean;
+  readonly message_id?: string;
   readonly error?: string;
 }
 
-export function sanitizeArtifactFilename(raw: string): string {
-  const base = raw
-    .trim()
-    .replace(/\\/g, "/")
-    .split("/")
-    .pop()
-    ?.replace(/[\x00-\x1f<>:"|?*]/g, "_")
-    .trim();
-
-  if (!base || base === "." || base === "..") {
-    return "artifact.txt";
-  }
-  return base;
-}
-
 export function createArtifactTool(
-  options: ArtifactToolOptions = {},
+  options: ArtifactToolOptions,
 ): AgentTool<typeof artifactToolInputSchema, ArtifactToolOutput> {
+  const maxBytes = options.maxBytes ?? defaultWorkspaceMaxUploadBytes;
+
   return {
     name: "artifact",
     description:
-      "Create a file in memory and immediately send it to the user as an attachment. " +
-      "Use this for long documents, reports, code snippets, CSVs, JSON, or any downloadable file.",
+      "Share an existing file from <NED_HOME>/workspace/ with the owner as a Discord attachment. " +
+      "Create or edit the file using workspace first, then pass its relative workspace_path here. " +
+      `Rejects missing files, directories, outside/symlink paths, and files over ${maxBytes} bytes.`,
     inputSchema: artifactToolInputSchema,
 
     async execute(
       parameters: ArtifactToolInput,
       _context: ToolExecutionContext,
     ): Promise<ArtifactToolOutput> {
-      const filename = sanitizeArtifactFilename(parameters.filename);
-      const bytes = Buffer.byteLength(parameters.content, "utf8");
+      const rawPath = parameters.workspace_path;
+
+      let normalizedRel = rawPath.trim();
+      let absolutePath: string;
+      try {
+        const resolved = await options.workspace.resolveContainedPath(rawPath);
+        normalizedRel = resolved.normalizedRel;
+        absolutePath = resolved.absolutePath;
+      } catch (err) {
+        return {
+          ok: false,
+          workspace_path: normalizedRel,
+          filename: basename(normalizedRel) || "artifact",
+          bytes: 0,
+          sent: false,
+          error: err instanceof Error ? err.message : String(err),
+        };
+      }
+
+      const filename = basename(normalizedRel);
+
+      let stats;
+      try {
+        stats = await lstat(absolutePath);
+      } catch {
+        return {
+          ok: false,
+          workspace_path: normalizedRel,
+          filename,
+          bytes: 0,
+          sent: false,
+          error: `File not found in workspace: ${normalizedRel}`,
+        };
+      }
+
+      if (stats.isDirectory()) {
+        return {
+          ok: false,
+          workspace_path: normalizedRel,
+          filename,
+          bytes: 0,
+          sent: false,
+          error: `Cannot share a directory: ${normalizedRel}`,
+        };
+      }
+
+      if (!stats.isFile()) {
+        return {
+          ok: false,
+          workspace_path: normalizedRel,
+          filename,
+          bytes: 0,
+          sent: false,
+          error: `Target is not a regular file: ${normalizedRel}`,
+        };
+      }
+
+      const bytes = stats.size;
+      if (bytes > maxBytes) {
+        return {
+          ok: false,
+          workspace_path: normalizedRel,
+          filename,
+          bytes,
+          sent: false,
+          error: `File exceeds attachment limit (${bytes}/${maxBytes} bytes).`,
+        };
+      }
 
       if (!options.onSend) {
         return {
           ok: false,
+          workspace_path: normalizedRel,
           filename,
           bytes,
           sent: false,
@@ -79,18 +149,34 @@ export function createArtifactTool(
         };
       }
 
-      await options.onSend({
-        filename,
-        content: parameters.content,
-        caption: parameters.caption?.trim() || undefined,
-      });
+      try {
+        const delivery = await options.onSend({
+          filePath: absolutePath,
+          workspacePath: normalizedRel,
+          filename,
+          bytes,
+          caption: parameters.caption?.trim() || undefined,
+        });
 
-      return {
-        ok: true,
-        filename,
-        bytes,
-        sent: true,
-      };
+        return {
+          ok: true,
+          workspace_path: normalizedRel,
+          filename,
+          bytes,
+          sent: true,
+          message_id: delivery?.messageId,
+        };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        return {
+          ok: false,
+          workspace_path: normalizedRel,
+          filename,
+          bytes,
+          sent: false,
+          error: `Failed to send attachment (${msg}). The file remains in workspace at '${normalizedRel}' and can be shared again.`,
+        };
+      }
     },
   };
 }
