@@ -1,0 +1,203 @@
+# Configuring & Hosting Ned
+
+This guide explains how to set up **Ned** on your own machine, VPS, or cloud host, how environment variables and `settings.json` work, and how to back up or move your data.
+
+---
+
+## 1. What You Need Before Starting
+
+1. **Bun** installed on your server (Ned is built for Bun, tested with `1.4.4+`).
+   ```bash
+   curl -fsSL https://bun.sh/install | bash
+   ```
+2. **A Discord Bot Token** (`NED_DISCORD_TOKEN`) from the [Discord Developer Portal](https://discord.com/developers/applications).
+   - Enable **Direct Messages** for your bot. (Ned does **not** need privileged Guild, Presence, or Message Content intents for DMs.)
+3. **Your Discord User ID** (`NED_MASTER_ID`) — turn on _Developer Mode_ in Discord settings, right-click your profile, and click **Copy User ID**.
+4. **At least one AI Provider API Key** (for the model you plan to use), such as:
+   - `OPENAI_API_KEY`
+   - `ANTHROPIC_API_KEY`
+   - `GEMINI_API_KEY` (or `GOOGLE_GENERATIVE_AI_API_KEY` / `GOOGLE_API_KEY`)
+   - `OPENROUTER_API_KEY`
+   - `DEEPSEEK_API_KEY`, `GROQ_API_KEY`, `XAI_API_KEY`, `MISTRAL_API_KEY`, `COHERE_API_KEY`, `TOGETHER_API_KEY`, `NVIDIA_API_KEY`, etc.
+   - Or generic fallback `NED_API_KEY`.
+
+---
+
+## 2. Quick Setup (Local or VPS)
+
+Clone the repository and install dependencies using the frozen lockfile:
+
+```bash
+git clone <your-ned-repo-url> ned
+cd ned
+bun install --frozen-lockfile
+```
+
+Set your required environment variables (in your shell, `.env`, or process manager):
+
+```bash
+export NED_DISCORD_TOKEN="your-discord-bot-token"
+export NED_MASTER_ID="123456789012345678"
+export GEMINI_API_KEY="your-api-key"          # or OPENAI_API_KEY, ANTHROPIC_API_KEY, etc.
+export NED_MODEL="google/gemini-2.5-flash"    # optional on first boot (defaults to "dummy")
+```
+
+Start Ned:
+
+```bash
+bun run start
+```
+
+Or build a single bundle and run it:
+
+```bash
+bun run build
+bun dist/index.js
+```
+
+> **Tip:** Both `bun run start` and `bun dist/index.js` resolve `<NED_HOME>` the same way (`.ned/` in your current working directory, or whatever `NED_HOME_DIR` points to).
+
+---
+
+## 3. Running Ned 24/7 on a VPS (systemd Example)
+
+On a Linux VPS, `systemd` keeps Ned running in the background and restarts it automatically if it crashes or the server reboots.
+
+1. Create an environment file (e.g. `/etc/ned/ned.env`) with restricted permissions (`chmod 600 /etc/ned/ned.env`):
+   ```ini
+   NED_DISCORD_TOKEN=your-discord-bot-token
+   NED_HOME_DIR=/var/lib/ned
+   GEMINI_API_KEY=your-api-key
+   # Only needed on first boot until settings.json is created:
+   NED_MASTER_ID=123456789012345678
+   NED_MODEL=google/gemini-2.5-flash
+   ```
+2. Create `/etc/systemd/system/ned.service`:
+   ```ini
+   [Unit]
+   Description=Ned Personal Discord AI Agent
+   After=network-online.target
+   Wants=network-online.target
+
+   [Service]
+   Type=simple
+   User=ned
+   WorkingDirectory=/opt/ned
+   EnvironmentFile=/etc/ned/ned.env
+   ExecStart=/home/ned/.bun/bin/bun run start
+   Restart=on-failure
+   RestartSec=5
+   KillSignal=SIGINT
+   TimeoutStopSec=15
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+3. Enable and start it:
+   ```bash
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now ned
+   sudo journalctl -u ned -f
+   ```
+
+Ned handles `SIGINT` and `SIGTERM` gracefully: it stops the task scheduler, aborts any active turn (waiting briefly for cleanup), disconnects from Discord, and closes SQLite cleanly.
+
+---
+
+## 4. Environment Variables vs. `settings.json`
+
+Ned cleanly separates **secrets**, **first-run bootstrap**, and **ongoing settings**:
+
+### Runtime Environment Variables (always read from OS env)
+
+- `NED_DISCORD_TOKEN` — your Discord bot token.
+- Provider API keys (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `NED_API_KEY`, etc.).
+- `NED_HOME_DIR` — optional path to Ned's data directory (defaults to `./.ned`).
+
+Secrets are **never** written into `settings.json`, `history.db`, `tasks.json`, or console logs.
+
+### One-Time Bootstrap Variables (used only when `settings.json` does not exist yet)
+
+On your very first boot, if `<NED_HOME>/settings.json` doesn't exist, Ned reads these env vars to generate `settings.json`:
+
+- `NED_MASTER_ID` (required on first boot -> `owner_id`)
+- `NED_MODEL` (-> `model`, default `"dummy"`)
+- `NED_EFFORT` (-> `effort`, default `"medium"`)
+- `NED_COMMAND_PREFIX` (-> `command_prefix`, default `"!"`)
+- `NED_EMBED_COLOR` (-> `embed_color`)
+- `NED_MEMORY_CHAR_LIMIT` (-> `memory_char_limit`, default `2200`)
+- `NED_USER_CHAR_LIMIT` (-> `user_char_limit`, default `1400`)
+- `<PROVIDER>_BASE_URL` (e.g. `OPENAI_BASE_URL`, `COMPATIBLE_BASE_URL` -> `providers.<id>.base_url`)
+
+**Important:** Once `settings.json` exists, non-secret env vars **do not override** it on restart. To change settings later, either use Discord commands (`!model`, `!effort`) or edit `settings.json` directly and restart Ned.
+
+---
+
+## 5. `settings.json` Reference
+
+Located at `<NED_HOME>/settings.json` (permissions `0600`):
+
+```json
+{
+  "schema_version": 1,
+  "owner_id": "123456789012345678",
+  "model": "google/gemini-2.5-flash",
+  "effort": "medium",
+  "command_prefix": "!",
+  "embed_color": 16749100,
+  "memory_char_limit": 2200,
+  "user_char_limit": 1400,
+  "pending_message_char_limit": 2000,
+  "pending_context_max_items": 10,
+  "pending_context_max_chars": 10000,
+  "max_tasks": 10,
+  "task_poll_interval_ms": 15000,
+  "task_minimum_interval_minutes": 30,
+  "workspace_max_upload_bytes": 26214400,
+  "workspace_max_read_bytes": 262144,
+  "workspace_max_write_bytes": 10485760,
+  "providers": {}
+}
+```
+
+### Custom Provider Base URLs
+
+If you use a local LLM server (like `llama.cpp`, `vLLM`, or `Ollama` OpenAI-compatible mode) or a custom proxy, add it under `providers` in `settings.json`:
+
+```json
+"providers": {
+  "compatible": {
+    "base_url": "http://localhost:8080/v1"
+  }
+}
+```
+
+Then switch to it in Discord with `!model compatible/your-model-name` (and make sure `COMPATIBLE_API_KEY` or `NED_API_KEY` is set in your env).
+
+---
+
+## 6. `<NED_HOME>` Directory Layout & Backups
+
+Everything Ned stores lives in one folder (`./.ned` by default, or `NED_HOME_DIR`):
+
+```text
+<NED_HOME>/
+  settings.json       # Validated configuration (no secrets)
+  tasks.json          # Scheduled one-time and recurring tasks
+  history.db          # SQLite + FTS5 searchable message history
+  thread/             # Hernex main conversation transcript
+  memories/
+    SOUL.md           # Ned's personality / instructions
+    USER.md           # Owner profile notes
+    MEMORY.md         # Long-term memory notes
+  workspace/          # Sandboxed area for Ned's file tools
+    uploads/          # Files you send to Ned in Discord DMs
+```
+
+> **Important — What NOT to Edit by Hand:**
+> Inside `<NED_HOME>`, **only `settings.json`** (and files inside `workspace/`) should be edited manually. **Do not** manually modify, rename, or delete files in `thread/` or `history.db` — `thread/` is managed by Hernex and `history.db` is an active SQLite database, and even a single wrong edit can corrupt your conversation state.
+
+### Backing Up or Moving to Another VPS
+
+- **From Discord:** Run `!archive` in your DM. Ned will send you a `ned-home-<timestamp>.tar.gz` file containing your entire `<NED_HOME>` folder.
+- **From the server:** Stop Ned, copy `<NED_HOME>` to the new server, set your `NED_DISCORD_TOKEN` and AI API key env vars on the new host, and start Ned.

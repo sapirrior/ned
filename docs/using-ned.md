@@ -1,0 +1,97 @@
+# Using Ned
+
+Welcome to **Ned** — your personal, single-owner AI assistant that lives in your Discord DMs. This guide walks through how to chat with Ned, what commands are available, how Ned handles messages while it's busy, and what it can (and can't) do right now.
+
+---
+
+## 1. Talking to Ned
+
+Ned works **only in Direct Messages (DMs)** with you (the configured owner). It ignores messages in Discord servers, messages from other users, and bots.
+
+Everything happens in **one continuous main conversation** (`main`), so you don't have to manage separate chat threads.
+
+---
+
+## 2. Chat Commands
+
+All commands start with your configured command prefix (by default `!`).
+
+| Command                   | What it does                                                                                                                                                                                                        |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `!stop`                   | Immediately stops Ned's active response. This is the **only** command that works while Ned is busy.                                                                                                                 |
+| `!reset`                  | Clears the active `main` conversation transcript so you can start fresh. Your `memories/` (`SOUL.md`, `USER.md`, `MEMORY.md`), `history.db`, `workspace/`, and `tasks.json` are **kept safe**.                      |
+| `!soul`                   | Shows the current contents of `SOUL.md`.                                                                                                                                                                            |
+| `!soul <text>`            | Replaces `SOUL.md` with `<text>` (useful for tuning Ned's personality or tone).                                                                                                                                     |
+| `!model`                  | Shows the currently active AI model.                                                                                                                                                                                |
+| `!model <provider/model>` | Switches Ned to a different model (e.g., `!model openai/gpt-4.1` or `!model google/gemini-2.5-flash`) and saves it to `settings.json`.                                                                              |
+| `!effort`                 | Shows the current reasoning effort level.                                                                                                                                                                           |
+| `!effort <level>`         | Sets reasoning effort (`provider-default`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`) and saves it to `settings.json`.                                                                             |
+| `!context`                | Displays a full status snapshot: model, effort, busy/idle state, active thread turn/message/tool counts, token usage, memory character counts vs. limits, history count, scheduled tasks, and your `NED_HOME` path. |
+| `!archive`                | Packs your entire `<NED_HOME>` directory (settings, memories, history, thread, tasks, and workspace) into a `.tar.gz` file and sends it to you in Discord DM so you can back up or move Ned to another server.      |
+
+---
+
+## 3. What Happens If You Message Ned While It's Replying?
+
+Ned runs **one turn at a time** so replies never collide or get out of order. How your message (or emoji reaction) is handled depends on what Ned is doing at that exact moment:
+
+1. **Ned is idle**: Your message or reaction starts a new turn right away.
+2. **Ned is thinking or streaming text**: New messages and reactions are **ignored** (not queued for later). If you want to redirect Ned, send `!stop` to cancel the current turn and then send your new message.
+3. **Ned is running a tool** (for example, searching the web, reading a file in `workspace/`, or checking history):
+   - Any DM or reaction you send during that tool call is **captured** (up to the configured pending limit, default 2,000 characters per message / 10 items).
+   - As soon as the tool finishes, Ned automatically sees your message in context and adjusts its next step in the same turn.
+
+> **Tip:** If you react with an emoji to any message in your DM while Ned is idle (or during a tool call), Ned receives that reaction event and can respond to it.
+
+---
+
+## 4. Workspace & File Uploads
+
+Ned has its own sandboxed folder at `<NED_HOME>/workspace/`. It cannot read, edit, or see anything outside that folder.
+
+- **Sending files to Ned:** Drag and drop files into your Discord DM (with or without text). Ned safely downloads them into `<NED_HOME>/workspace/uploads/` with unique filenames and inspects them.
+- **Receiving files from Ned:** When Ned writes a report, code snippet, CSV, or document in `workspace/`, it can send that file back to you as a Discord attachment. The file also stays in `workspace/` until you ask Ned to delete it.
+
+> **Important:** It is completely fine to add or edit files inside `<NED_HOME>/workspace/`, and you can edit `settings.json` if needed—but **never** manually edit files inside `thread/` or `history.db` (they are managed by Hernex and SQLite, and a single wrong change can break your thread or history).
+
+---
+
+## 5. Memory & Searchable History
+
+Ned has two kinds of memory:
+
+- **Live Personal Memory (`memories/`):**
+  - `SOUL.md` — Ned's personality and custom instructions.
+  - `USER.md` — facts about you (preferences, projects, timezone).
+  - `MEMORY.md` — durable notes Ned wants to remember across resets.
+  - These files are injected into the **system prompt** at the start of every turn (not repeated inside every chat message). You can ask Ned to remember or forget things anytime.
+- **Searchable History (`history.db`):**
+  - Completed turns (messages, tool calls, and tool-injected follow-ups) are stored in SQLite with full-text search. Even after `!reset`, Ned can still search old conversations if you ask.
+
+---
+
+## 6. Scheduled Reminders & Tasks
+
+You can ask Ned in plain language to remind you about something later or run a recurring check (for example, _"Remind me at 18:00 UTC to check the deploy"_ or _"Remind me every hour to stretch"_).
+
+- **One-time tasks** run once at the scheduled UTC time and are removed once completed.
+- **Recurring tasks** run at least **30 minutes after the previous run finishes** (to prevent overlapping or catch-up bursts if Ned was offline).
+- When a task is due, it runs right in your **same main DM conversation** and replies to you there.
+- You can ask Ned to list, update, or cancel your scheduled tasks anytime.
+
+---
+
+## 7. Bot Status / Presence
+
+You can ask Ned to change its Discord bot status (`online`, `idle`, `dnd`, `invisible`) or activity text (e.g., _"Set your status to watching my reminders"_).
+
+---
+
+## 8. Current Limitations
+
+Here are things Ned **does not support right now**:
+
+- **Voice messages / audio reading:** Ned cannot listen to or transcribe Discord voice messages yet (planned for a future update).
+- **No shell or code execution:** Ned has no terminal access and cannot run bash commands, scripts, or Git on your server.
+- **DM-only, single owner:** Ned does not work in Discord servers/channels and only responds to one configured owner.
+- **Archive size limit:** `!archive` respects your configured upload limit (default 25 MiB). If your `workspace/` grows larger than that, back up `<NED_HOME>` directly from your server.
