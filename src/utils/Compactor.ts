@@ -1,0 +1,313 @@
+import { generateText, type ModelMessage } from "@amaranthic/hernex";
+import { buildCompactorPrompt } from "../prompts/index.ts";
+import { logger } from "./Logger.ts";
+
+const defaultMaxRetries = 3;
+const defaultInitialRetryDelayMs = 500;
+const defaultSinglePassMaxChars = 60_000;
+const defaultChunkMaxChars = 40_000;
+
+export interface CompactMessagesInput {
+  readonly model: string;
+  readonly apiKey: string;
+  readonly baseUrl: string;
+  readonly messages: readonly ModelMessage[];
+  readonly abortSignal?: AbortSignal;
+  readonly maxRetries?: number;
+  readonly retryDelayMs?: number;
+  readonly singlePassMaxChars?: number;
+  readonly chunkMaxChars?: number;
+}
+
+export interface CompactionResult {
+  readonly ok: boolean;
+  readonly summary: string | null;
+  readonly error: string | null;
+  readonly attempts: number;
+}
+
+function serializeMessageContent(content: ModelMessage["content"]): string {
+  if (typeof content === "string") {
+    return content;
+  }
+  if (!Array.isArray(content)) {
+    return JSON.stringify(content);
+  }
+
+  const parts: string[] = [];
+  for (const part of content) {
+    if (!part || typeof part !== "object") continue;
+    if (part.type === "text" && typeof part.text === "string") {
+      parts.push(part.text);
+    } else if (part.type === "reasoning" && typeof part.text === "string") {
+      continue;
+    } else if (part.type === "tool-call") {
+      parts.push(
+        `[tool-call ${part.toolName}]: ${JSON.stringify(part.input ?? {})}`,
+      );
+    } else if (part.type === "tool-result") {
+      parts.push(
+        `[tool-result ${part.toolName}]: ${JSON.stringify(part.output ?? null)}`,
+      );
+    } else {
+      parts.push(`[${part.type}]`);
+    }
+  }
+  return parts.join("\n");
+}
+
+function formatMessageBlocks(messages: readonly ModelMessage[]): string[] {
+  const blocks: string[] = [];
+  for (const message of messages) {
+    const body = serializeMessageContent(message.content).trim();
+    if (!body) continue;
+    blocks.push(`[${message.role.toUpperCase()}]\n${body}`);
+  }
+  return blocks;
+}
+
+export function formatMessagesForCompaction(
+  messages: readonly ModelMessage[],
+): string {
+  return formatMessageBlocks(messages).join("\n\n");
+}
+
+function sliceOversizedBlock(text: string, maxChars: number): string[] {
+  const slices: string[] = [];
+  let offset = 0;
+  while (offset < text.length) {
+    let end = Math.min(offset + maxChars, text.length);
+    if (end < text.length && end > offset + 1) {
+      const code = text.charCodeAt(end - 1);
+      if (code >= 0xd800 && code <= 0xdbff) {
+        end--;
+      }
+    }
+    slices.push(text.slice(offset, end));
+    offset = end;
+  }
+  return slices;
+}
+
+function splitBlocksIntoChunks(
+  blocks: readonly string[],
+  singlePassMaxChars: number,
+  chunkMaxChars: number,
+): string[] {
+  const fullText = blocks.join("\n\n");
+  if (!fullText) return [];
+  if (fullText.length <= singlePassMaxChars) {
+    return [fullText];
+  }
+
+  const normalizedBlocks: string[] = [];
+  for (const block of blocks) {
+    if (block.length <= chunkMaxChars) {
+      normalizedBlocks.push(block);
+    } else {
+      normalizedBlocks.push(...sliceOversizedBlock(block, chunkMaxChars));
+    }
+  }
+
+  const chunks: string[] = [];
+  let current = "";
+  for (const block of normalizedBlocks) {
+    if (!current) {
+      current = block;
+      continue;
+    }
+    if (current.length + 2 + block.length <= chunkMaxChars) {
+      current = `${current}\n\n${block}`;
+    } else {
+      chunks.push(current);
+      current = block;
+    }
+  }
+  if (current) {
+    chunks.push(current);
+  }
+  return chunks;
+}
+
+async function waitWithAbort(
+  delayMs: number,
+  abortSignal?: AbortSignal,
+): Promise<void> {
+  if (delayMs <= 0) return;
+  if (abortSignal?.aborted) {
+    throw abortSignal.reason ?? new Error("Compaction aborted.");
+  }
+
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      abortSignal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, delayMs);
+
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(abortSignal?.reason ?? new Error("Compaction aborted."));
+    };
+
+    abortSignal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+async function runPromptWithRetries(
+  input: CompactMessagesInput,
+  system: string,
+  prompt: string,
+  maxAttempts: number,
+  baseDelayMs: number,
+): Promise<CompactionResult> {
+  let lastError = "Unknown compaction error.";
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    if (input.abortSignal?.aborted) {
+      return {
+        ok: false,
+        summary: null,
+        error: "Compaction aborted.",
+        attempts: attempt - 1,
+      };
+    }
+
+    try {
+      const result = await generateText({
+        model: input.model,
+        apiKey: input.apiKey,
+        baseUrl: input.baseUrl,
+        system,
+        prompt,
+        maxRetries: 0,
+        ...(input.abortSignal ? { abortSignal: input.abortSignal } : {}),
+      });
+
+      const summary = result.text.trim();
+      if (!summary) {
+        throw new Error("Compactor returned an empty summary.");
+      }
+
+      return {
+        ok: true,
+        summary,
+        error: null,
+        attempts: attempt,
+      };
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+      logger.warn(
+        `Compaction attempt ${attempt}/${maxAttempts} failed: ${lastError}`,
+        { subsystem: "engine" },
+      );
+
+      if (input.abortSignal?.aborted) {
+        return {
+          ok: false,
+          summary: null,
+          error: lastError,
+          attempts: attempt,
+        };
+      }
+
+      if (attempt < maxAttempts) {
+        try {
+          await waitWithAbort(
+            baseDelayMs * 2 ** (attempt - 1),
+            input.abortSignal,
+          );
+        } catch (abortErr) {
+          return {
+            ok: false,
+            summary: null,
+            error:
+              abortErr instanceof Error ? abortErr.message : String(abortErr),
+            attempts: attempt,
+          };
+        }
+      }
+    }
+  }
+
+  return {
+    ok: false,
+    summary: null,
+    error: lastError,
+    attempts: maxAttempts,
+  };
+}
+
+export async function compactMessages(
+  input: CompactMessagesInput,
+): Promise<CompactionResult> {
+  const blocks = formatMessageBlocks(input.messages);
+  if (blocks.length === 0) {
+    return {
+      ok: false,
+      summary: null,
+      error: "No messages to compact.",
+      attempts: 0,
+    };
+  }
+
+  const singlePassMaxChars = Math.max(
+    1,
+    input.singlePassMaxChars ?? defaultSinglePassMaxChars,
+  );
+  const chunkMaxChars = Math.max(
+    1,
+    input.chunkMaxChars ?? defaultChunkMaxChars,
+  );
+  const chunks = splitBlocksIntoChunks(
+    blocks,
+    singlePassMaxChars,
+    chunkMaxChars,
+  );
+
+  const maxAttempts = Math.max(1, input.maxRetries ?? defaultMaxRetries);
+  const baseDelayMs = Math.max(
+    0,
+    input.retryDelayMs ?? defaultInitialRetryDelayMs,
+  );
+  const system = buildCompactorPrompt();
+
+  let runningSummary: string | null = null;
+  let totalAttempts = 0;
+
+  for (let i = 0; i < chunks.length; i++) {
+    const chunk = chunks[i]!;
+    const prompt =
+      chunks.length === 1
+        ? `Compact the following conversation history into a structured handoff summary:\n\n${chunk}`
+        : i === 0
+          ? `Compact chunk 1/${chunks.length} of the conversation history into a structured handoff summary:\n\n${chunk}`
+          : `Merge <previous-summary> with chunk ${i + 1}/${chunks.length} of newer conversation history into one updated structured handoff summary:\n\n<previous-summary>\n${runningSummary}\n</previous-summary>\n\n<transcript-chunk>\n${chunk}\n</transcript-chunk>`;
+
+    const stepResult = await runPromptWithRetries(
+      input,
+      system,
+      prompt,
+      maxAttempts,
+      baseDelayMs,
+    );
+    totalAttempts += stepResult.attempts;
+
+    if (!stepResult.ok || !stepResult.summary) {
+      return {
+        ok: false,
+        summary: null,
+        error: stepResult.error,
+        attempts: totalAttempts,
+      };
+    }
+
+    runningSummary = stepResult.summary;
+  }
+
+  return {
+    ok: true,
+    summary: runningSummary,
+    error: null,
+    attempts: totalAttempts,
+  };
+}

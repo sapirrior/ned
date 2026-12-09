@@ -1,3 +1,4 @@
+export { buildCompactorPrompt } from "./CompactorPrompt.ts";
 export {
   escapeXmlText,
   formatInjectedContextXml,

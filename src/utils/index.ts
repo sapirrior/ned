@@ -1,4 +1,10 @@
 export {
+  compactMessages,
+  formatMessagesForCompaction,
+  type CompactMessagesInput,
+  type CompactionResult,
+} from "./Compactor.ts";
+export {
   findModelContextLimit,
   type FindModelContextOptions,
 } from "./ContextFinder.ts";
