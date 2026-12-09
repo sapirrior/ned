@@ -5,6 +5,8 @@ import { formatInjectedContextXml } from "../prompts/index.ts";
 import type {
   NedContextInfo,
   NedEngineStatus,
+  NedSystemInfo,
+  NedTasksInfo,
   NedTurnCallbacks,
   NedTurnResult,
   ResolvedProviderCheck,
@@ -94,6 +96,14 @@ export class TurnCoordinator implements TurnDispatcher {
 
   getContextInfo(): Promise<NedContextInfo> {
     return this.engine.getContextInfo();
+  }
+
+  getSystemInfo(): NedSystemInfo {
+    return this.engine.getSystemInfo();
+  }
+
+  getTasksInfo(): NedTasksInfo {
+    return this.engine.getTasksInfo();
   }
 
   async setModel(model: string): Promise<ResolvedProviderCheck> {

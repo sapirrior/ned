@@ -10,6 +10,8 @@ export type {
   NedContextInfo,
   NedEngineOptions,
   NedEngineStatus,
+  NedSystemInfo,
+  NedTasksInfo,
   NedTurnCallbacks,
   NedTurnResult,
   PostToolContextDrain,

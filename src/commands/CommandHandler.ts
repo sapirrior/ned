@@ -4,7 +4,7 @@ import { defaultCommandPrefix, defaultEmbedColor } from "../constants/index.ts";
 import type { TurnDispatcher } from "../engine/index.ts";
 import { isValidEffort } from "../settings/index.ts";
 import { readAllMemories, resolveMemoryFilePath } from "../tools/index.ts";
-import { formatBytes, formatNumber } from "../utils/index.ts";
+import { formatBytes, formatDuration, formatNumber } from "../utils/index.ts";
 
 export interface CommandAttachment {
   readonly filename: string;
@@ -274,6 +274,108 @@ export async function handleCommand(
       ignored: false,
       reply: replyLines.join("\n"),
       embed,
+    };
+  }
+
+  if (name === "info") {
+    const info = engine.getSystemInfo();
+    const s = info.settings;
+    const runtimeValue = [
+      `Platform: \`${info.platform}\` (${info.arch})`,
+      `Bun: \`v${info.bunVersion}\``,
+      `Uptime: ${formatDuration(info.uptimeSeconds)} • RSS: ${formatBytes(info.rssBytes)}`,
+    ].join("\n");
+
+    const homeValue = [
+      `Dir: \`${info.homeDir}\``,
+      `History: ${formatNumber(info.historyCount)} entries`,
+      `Tasks: ${formatNumber(info.activeTasks)} / ${formatNumber(info.maxTasks)}`,
+    ].join("\n");
+
+    const settingsLines = [
+      `Model: \`${info.model}\``,
+      `Effort: \`${info.effort}\``,
+      `Prefix: \`${s?.command_prefix ?? prefix}\``,
+    ];
+    if (s?.compatible_base_url) {
+      settingsLines.push(`Compatible URL: \`${s.compatible_base_url}\``);
+    }
+    if (s) {
+      settingsLines.push(
+        `Limits: USER ${formatNumber(s.user_char_limit)} • MEMORY ${formatNumber(s.memory_char_limit)} • Upload ${formatBytes(s.workspace_max_upload_bytes)}`,
+      );
+      settingsLines.push(
+        `Scheduler: poll ${formatNumber(Math.round(s.task_poll_interval_ms / 1000))}s • min interval ${formatNumber(s.task_minimum_interval_minutes)}m`,
+      );
+    }
+
+    const embed: CommandEmbed = {
+      title: "System & Settings Info",
+      color: defaultEmbedColor,
+      fields: [
+        { name: "System", value: runtimeValue, inline: false },
+        { name: "Home & Storage", value: homeValue, inline: false },
+        { name: "Settings", value: settingsLines.join("\n"), inline: false },
+      ],
+      footer: s
+        ? `PID ${info.pid} • Schema v${s.schema_version}`
+        : `PID ${info.pid}`,
+    };
+
+    return {
+      handled: true,
+      ignored: false,
+      reply: [runtimeValue, homeValue, settingsLines.join("\n")].join("\n\n"),
+      embed,
+    };
+  }
+
+  if (name === "tasks") {
+    const { tasks, maxTasks } = engine.getTasksInfo();
+    if (tasks.length === 0) {
+      return embedReply("Scheduled Tasks", "No scheduled tasks.", {
+        footer: `0 / ${formatNumber(maxTasks)} tasks`,
+      });
+    }
+
+    const sorted = [...tasks].sort(
+      (a, b) => Date.parse(a.time_utc) - Date.parse(b.time_utc),
+    );
+    const maxDisplayed = 10;
+    const shown = sorted.slice(0, maxDisplayed);
+    const fields: CommandEmbedField[] = shown.map((task) => {
+      const prompt =
+        task.prompt.length > 160
+          ? `${task.prompt.slice(0, 157)}...`
+          : task.prompt;
+      const kind = task.once ? "once" : "recurring";
+      return {
+        name: `${task.id} (${kind})`,
+        value: `Next: \`${task.time_utc}\`\n${prompt}`,
+        inline: false,
+      };
+    });
+
+    const footer =
+      sorted.length > maxDisplayed
+        ? `Showing ${maxDisplayed} of ${formatNumber(sorted.length)} • Limit ${formatNumber(maxTasks)}`
+        : `${formatNumber(sorted.length)} / ${formatNumber(maxTasks)} tasks`;
+
+    return {
+      handled: true,
+      ignored: false,
+      reply: sorted
+        .map(
+          (t) =>
+            `${t.id} (${t.once ? "once" : "recurring"}) @ ${t.time_utc}: ${t.prompt}`,
+        )
+        .join("\n"),
+      embed: {
+        title: "Scheduled Tasks",
+        color: defaultEmbedColor,
+        fields,
+        footer,
+      },
     };
   }
 

@@ -32,8 +32,12 @@ import {
   logger,
 } from "../utils/index.ts";
 import { buildSystemPrompt, formatPreTurnContext } from "../prompts/index.ts";
-import { createSettingsStore, type SettingsStore } from "../settings/index.ts";
-import type { TaskStore } from "../tasks/index.ts";
+import {
+  createSettingsStore,
+  type NedSettings,
+  type SettingsStore,
+} from "../settings/index.ts";
+import type { TaskRecord, TaskStore } from "../tasks/index.ts";
 import {
   type ArtifactSender,
   ensureMemoryFiles,
@@ -142,6 +146,27 @@ export interface NedContextInfo {
   readonly usage: StepTokenUsage;
 }
 
+export interface NedSystemInfo {
+  readonly homeDir: string;
+  readonly model: string;
+  readonly effort: AgentReasoningLevel;
+  readonly settings: NedSettings | null;
+  readonly historyCount: number;
+  readonly activeTasks: number;
+  readonly maxTasks: number;
+  readonly platform: string;
+  readonly arch: string;
+  readonly bunVersion: string;
+  readonly pid: number;
+  readonly uptimeSeconds: number;
+  readonly rssBytes: number;
+}
+
+export interface NedTasksInfo {
+  readonly tasks: readonly TaskRecord[];
+  readonly maxTasks: number;
+}
+
 export interface TurnDispatcher {
   readonly isBusy: boolean;
   readonly model: string;
@@ -149,6 +174,8 @@ export interface TurnDispatcher {
   getHomeDir(): string;
   getStatus(): NedEngineStatus;
   getContextInfo(): Promise<NedContextInfo>;
+  getSystemInfo(): NedSystemInfo;
+  getTasksInfo(): NedTasksInfo;
   setModel(model: string): Promise<ResolvedProviderCheck>;
   setEffort(effort: AgentReasoningLevel): Promise<void>;
   resetChat(): Promise<void>;
@@ -569,6 +596,35 @@ export class NedEngine implements TurnDispatcher {
       turnCount: this.engine.currentTurn,
       historyCount: this.history?.count() ?? 0,
       homeDir: this.homeDir,
+    };
+  }
+
+  getSystemInfo(): NedSystemInfo {
+    const persisted = this.settings?.getSettings() ?? null;
+    return {
+      homeDir: this.homeDir,
+      model: this.currentModel,
+      effort: this.currentEffort,
+      settings: persisted,
+      historyCount: this.history?.count() ?? 0,
+      activeTasks: this.taskStore?.list().length ?? 0,
+      maxTasks:
+        this.taskStore?.limit ?? persisted?.max_tasks ?? defaultMaxTasks,
+      platform: process.platform,
+      arch: process.arch,
+      bunVersion: Bun.version,
+      pid: process.pid,
+      uptimeSeconds: process.uptime(),
+      rssBytes: process.memoryUsage().rss,
+    };
+  }
+
+  getTasksInfo(): NedTasksInfo {
+    const persisted = this.settings?.getSettings();
+    return {
+      tasks: this.taskStore?.list() ?? [],
+      maxTasks:
+        this.taskStore?.limit ?? persisted?.max_tasks ?? defaultMaxTasks,
     };
   }
 

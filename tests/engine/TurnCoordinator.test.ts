@@ -6,6 +6,8 @@ import { handleCommand } from "../../src/commands/index.ts";
 import {
   type NedContextInfo,
   type NedEngineStatus,
+  type NedSystemInfo,
+  type NedTasksInfo,
   type NedTurnCallbacks,
   type NedTurnResult,
   PendingContextInbox,
@@ -64,6 +66,28 @@ class FakeTurnEngine implements TurnDispatcher {
       estimatedContextTokens: 0,
       usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
     };
+  }
+
+  getSystemInfo(): NedSystemInfo {
+    return {
+      homeDir: "/tmp/ned-fake",
+      model: this.model,
+      effort: this.effort,
+      settings: null,
+      historyCount: 0,
+      activeTasks: 0,
+      maxTasks: 10,
+      platform: process.platform,
+      arch: process.arch,
+      bunVersion: Bun.version,
+      pid: process.pid,
+      uptimeSeconds: 0,
+      rssBytes: 0,
+    };
+  }
+
+  getTasksInfo(): NedTasksInfo {
+    return { tasks: [], maxTasks: 10 };
   }
 
   async setModel(model: string): Promise<ResolvedProviderCheck> {
