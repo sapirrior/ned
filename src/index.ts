@@ -1,5 +1,5 @@
 import { createApplication } from "./app/index.ts";
-import { logger } from "./logger/index.ts";
+import { logger } from "./utils/index.ts";
 
 async function main(): Promise<void> {
   const app = createApplication();

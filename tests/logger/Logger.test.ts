@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { redactSecrets } from "../../src/logger/index.ts";
+import { redactSecrets } from "../../src/utils/index.ts";
 
 describe("redactSecrets", () => {
   test("redacts API keys, bearer headers, and query tokens", () => {

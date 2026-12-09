@@ -2,3 +2,5 @@ export {
   findModelContextLimit,
   type FindModelContextOptions,
 } from "./ContextFinder.ts";
+export { createLogger, logger, NedLogger, redactSecrets } from "./Logger.ts";
+export type { LogLevel, LogMetadata, LogSubsystem } from "./Logger.ts";

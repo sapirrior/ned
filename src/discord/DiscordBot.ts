@@ -20,7 +20,7 @@ import {
   resolveDiscordToken,
 } from "../constants/index.ts";
 import type { NedTurnCallbacks, TurnCoordinator } from "../engine/index.ts";
-import { logger } from "../logger/index.ts";
+import { logger } from "../utils/index.ts";
 import {
   type BotActivityType,
   type BotPresenceStatus,

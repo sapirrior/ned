@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { canonicalProviderIds, resolveHomeDir } from "../constants/index.ts";
-import { logger } from "../logger/index.ts";
+import { logger } from "./Logger.ts";
 
 const modelsDevApiUrl = "https://models.dev/api.json";
 const catalogFilename = "model_catalog.json";

@@ -7,7 +7,7 @@ import {
   resolveModelAndAuth,
   TurnCoordinator,
 } from "../engine/index.ts";
-import { logger } from "../logger/index.ts";
+import { logger } from "../utils/index.ts";
 import { createSettingsStore, type SettingsStore } from "../settings/index.ts";
 import {
   createTaskStore,

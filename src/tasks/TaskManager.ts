@@ -4,7 +4,7 @@ import {
   defaultTaskPollIntervalMs,
 } from "../constants/index.ts";
 import type { NedTurnCallbacks, TurnCoordinator } from "../engine/index.ts";
-import { logger } from "../logger/index.ts";
+import { logger } from "../utils/index.ts";
 import {
   parseStrictUtcIso,
   type TaskRecord,

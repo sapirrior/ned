@@ -25,7 +25,7 @@ import {
   type HistorySource,
   type HistoryStore,
 } from "../history/index.ts";
-import { logger } from "../logger/index.ts";
+import { logger } from "../utils/index.ts";
 import { buildSystemPrompt, formatPreTurnContext } from "../prompts/index.ts";
 import { createSettingsStore, type SettingsStore } from "../settings/index.ts";
 import type { TaskStore } from "../tasks/index.ts";

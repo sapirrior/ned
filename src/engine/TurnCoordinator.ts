@@ -1,6 +1,6 @@
 import type { AgentReasoningLevel } from "@amaranthic/hernex";
 import type { HistorySource } from "../history/index.ts";
-import { logger } from "../logger/index.ts";
+import { logger } from "../utils/index.ts";
 import { formatInjectedContextXml } from "../prompts/index.ts";
 import type {
   NedContextInfo,
