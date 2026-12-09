@@ -250,7 +250,7 @@ export class NedEngine implements TurnDispatcher {
       try {
         const resolved = resolveModelAndAuth(this.currentModel, {
           providerConfig: this.providerConfig,
-          providerSettings: this.settings?.getSettings().providers,
+          compatibleBaseUrl: this.settings?.getSettings().compatible_base_url,
         });
         initialModel = resolved.modelId;
         initialApiKey = resolved.apiKey;
@@ -337,7 +337,7 @@ export class NedEngine implements TurnDispatcher {
   async setModel(model: string): Promise<ResolvedProviderCheck> {
     const resolved = resolveModelAndAuth(model, {
       providerConfig: this.providerConfig,
-      providerSettings: this.settings?.getSettings().providers,
+      compatibleBaseUrl: this.settings?.getSettings().compatible_base_url,
     });
     this.currentModel = resolved.modelId;
     await this.settings?.update({ model: resolved.modelId });
@@ -484,7 +484,7 @@ export class NedEngine implements TurnDispatcher {
 
     const resolved = resolveModelAndAuth(this.currentModel, {
       providerConfig: this.providerConfig,
-      providerSettings: this.settings?.getSettings().providers,
+      compatibleBaseUrl: this.settings?.getSettings().compatible_base_url,
     });
 
     this.running = true;

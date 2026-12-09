@@ -127,7 +127,7 @@ On your very first boot, if `<NED_HOME>/settings.json` doesn't exist, Ned reads 
 - `NED_EMBED_COLOR` (-> `embed_color`)
 - `NED_MEMORY_CHAR_LIMIT` (-> `memory_char_limit`, default `2200`)
 - `NED_USER_CHAR_LIMIT` (-> `user_char_limit`, default `1400`)
-- `<PROVIDER>_BASE_URL` (e.g. `OPENAI_BASE_URL`, `COMPATIBLE_BASE_URL` -> `providers.<id>.base_url`)
+- `COMPATIBLE_BASE_URL` (-> `compatible_base_url`, optional custom OpenAI-compatible endpoint)
 
 **Important:** Once `settings.json` exists, non-secret env vars **do not override** it on restart. To change settings later, either use Discord commands (`!model`, `!effort`) or edit `settings.json` directly and restart Ned.
 
@@ -155,24 +155,19 @@ Located at `<NED_HOME>/settings.json` (permissions `0600`):
   "task_minimum_interval_minutes": 30,
   "workspace_max_upload_bytes": 26214400,
   "workspace_max_read_bytes": 262144,
-  "workspace_max_write_bytes": 10485760,
-  "providers": {}
+  "workspace_max_write_bytes": 10485760
 }
 ```
 
-### Custom Provider Base URLs
+### Custom OpenAI-Compatible Endpoint
 
-If you use a local LLM server (like `llama.cpp`, `vLLM`, or `Ollama` OpenAI-compatible mode) or a custom proxy, add it under `providers` in `settings.json`:
+If you use a local LLM server (like `llama.cpp`, `vLLM`, or `Ollama` OpenAI-compatible mode) or a custom proxy (such as LiteLLM), set `compatible_base_url` in `settings.json` (defaults to `http://localhost:8080/v1` if omitted):
 
 ```json
-"providers": {
-  "compatible": {
-    "base_url": "http://localhost:8080/v1"
-  }
-}
+"compatible_base_url": "http://localhost:8080/v1"
 ```
 
-Then switch to it in Discord with `!model compatible/your-model-name` (and make sure `COMPATIBLE_API_KEY` or `NED_API_KEY` is set in your env).
+Then switch to it in Discord with `!model compatible/your-model-name` (and make sure `COMPATIBLE_API_KEY` or `NED_API_KEY` is set in your env). All other built-in providers always use their official endpoints.
 
 ---
 

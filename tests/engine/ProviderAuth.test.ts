@@ -39,22 +39,28 @@ describe("resolveModelAndAuth", () => {
     expect(fallback.apiKey).toBe("ned-fallback");
   });
 
-  test("uses settings providers base_url over default and ignores runtime BASE_URL env", () => {
-    const resolved = resolveModelAndAuth("openai/gpt-4.1", {
-      providerSettings: {
-        openai: { base_url: "https://persisted.openai.example/v1" },
-      },
+  test("uses compatible_base_url only for compatible provider and ignores runtime BASE_URL env", () => {
+    const compatible = resolveModelAndAuth("compatible/local-qwen", {
+      compatibleBaseUrl: "https://persisted.compatible.example/v1",
       env: {
-        OPENAI_API_KEY: "sk-secret",
-        OPENAI_BASE_URL: "https://ignored-env.example/v1",
+        COMPATIBLE_API_KEY: "sk-secret",
+        COMPATIBLE_BASE_URL: "https://ignored-env.example/v1",
         NED_BASE_URL: "https://ignored-ned.example/v1",
       },
     });
+    expect(compatible.baseUrl).toBe("https://persisted.compatible.example/v1");
 
-    expect(resolved.baseUrl).toBe("https://persisted.openai.example/v1");
+    const openai = resolveModelAndAuth("openai/gpt-4.1", {
+      compatibleBaseUrl: "https://persisted.compatible.example/v1",
+      env: {
+        OPENAI_API_KEY: "sk-secret",
+        OPENAI_BASE_URL: "https://ignored-env.example/v1",
+      },
+    });
+    expect(openai.baseUrl).toBe("https://api.openai.com/v1");
   });
 
-  test("fails before request on missing key or missing base_url without leaking secrets", () => {
+  test("fails before request on missing key or unsupported provider without leaking secrets", () => {
     expect(() =>
       resolveModelAndAuth("openai/gpt-4.1", {
         env: {},
@@ -66,7 +72,7 @@ describe("resolveModelAndAuth", () => {
       resolveModelAndAuth("customprovider/my-model", {
         env: { CUSTOMPROVIDER_API_KEY: secret },
       }),
-    ).toThrow(/Missing base URL for provider "customprovider"/);
+    ).toThrow(/Unsupported provider "customprovider"/);
 
     try {
       resolveModelAndAuth("customprovider/my-model", {

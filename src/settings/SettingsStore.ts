@@ -1,7 +1,6 @@
 import { chmod, mkdir, rename, rm } from "node:fs/promises";
 import { dirname } from "node:path";
 import {
-  canonicalProviderIds,
   defaultCommandPrefix,
   defaultEffort,
   defaultEmbedColor,
@@ -15,7 +14,6 @@ import {
   createDefaultSettings,
   type NedSettings,
   nedSettingsSchema,
-  type ProviderSettingsEntry,
 } from "./SettingsSchema.ts";
 
 export interface SettingsStoreOptions {
@@ -44,27 +42,6 @@ function parseOptionalEmbedColor(raw: string | undefined): number | undefined {
     : undefined;
 }
 
-function normalizeEnvPrefix(provider: string): string {
-  return provider.toUpperCase().replace(/[^A-Z0-9]+/g, "_");
-}
-
-function collectBootstrapProviders(
-  env: Readonly<Record<string, string | undefined>>,
-): Record<string, ProviderSettingsEntry> {
-  const providers: Record<string, ProviderSettingsEntry> = {};
-  const seenCanonical = new Set<string>(Object.values(canonicalProviderIds));
-
-  for (const canonical of seenCanonical) {
-    const prefix = normalizeEnvPrefix(canonical);
-    const baseUrl = env[`${prefix}_BASE_URL`]?.trim();
-    if (baseUrl) {
-      providers[canonical] = { base_url: baseUrl };
-    }
-  }
-
-  return providers;
-}
-
 function buildBootstrapSettings(
   env: Readonly<Record<string, string | undefined>>,
 ): NedSettings {
@@ -76,6 +53,7 @@ function buildBootstrapSettings(
   }
 
   const defaults = createDefaultSettings(ownerId);
+  const compatibleBaseUrl = env.COMPATIBLE_BASE_URL?.trim();
   const candidate = {
     ...defaults,
     schema_version: defaultSchemaVersion,
@@ -90,7 +68,7 @@ function buildBootstrapSettings(
       defaultMemoryCharLimit,
     user_char_limit:
       parseOptionalPositiveInt(env.NED_USER_CHAR_LIMIT) ?? defaultUserCharLimit,
-    providers: collectBootstrapProviders(env),
+    ...(compatibleBaseUrl ? { compatible_base_url: compatibleBaseUrl } : {}),
   };
 
   return nedSettingsSchema.parse(candidate);

@@ -3,7 +3,6 @@ import {
   defaultProviderBaseUrls,
   providerEnvKeys,
 } from "../constants/index.ts";
-import type { ProviderSettingsEntry } from "../settings/index.ts";
 
 export interface ProviderOverride {
   readonly apiKey?: string;
@@ -22,7 +21,7 @@ export interface ResolvedProvider {
 
 export interface ResolveAuthOptions {
   readonly providerConfig?: ProviderConfigMap;
-  readonly providerSettings?: Readonly<Record<string, ProviderSettingsEntry>>;
+  readonly compatibleBaseUrl?: string;
   readonly env?: Readonly<Record<string, string | undefined>>;
 }
 
@@ -45,7 +44,7 @@ export function resolveModelAndAuth(
   const options: ResolveAuthOptions =
     optionsOrConfig &&
     ("providerConfig" in optionsOrConfig ||
-      "providerSettings" in optionsOrConfig ||
+      "compatibleBaseUrl" in optionsOrConfig ||
       "env" in optionsOrConfig)
       ? (optionsOrConfig as ResolveAuthOptions)
       : { providerConfig: optionsOrConfig as ProviderConfigMap | undefined };
@@ -68,9 +67,6 @@ export function resolveModelAndAuth(
   const override =
     options.providerConfig?.[provider] ??
     options.providerConfig?.[rawProvider.toLowerCase()];
-  const settingsEntry =
-    options.providerSettings?.[provider] ??
-    options.providerSettings?.[rawProvider.toLowerCase()];
 
   let apiKey = override?.apiKey?.trim() || undefined;
 
@@ -99,13 +95,15 @@ export function resolveModelAndAuth(
   }
 
   const baseUrl =
-    override?.baseUrl?.trim() ||
-    settingsEntry?.base_url?.trim() ||
-    defaultProviderBaseUrls[provider];
+    provider === "compatible"
+      ? override?.baseUrl?.trim() ||
+        options.compatibleBaseUrl?.trim() ||
+        defaultProviderBaseUrls.compatible
+      : override?.baseUrl?.trim() || defaultProviderBaseUrls[provider];
 
   if (!baseUrl) {
     throw new Error(
-      `Missing base URL for provider "${provider}". Configure providers.${provider}.base_url in settings.json.`,
+      `Unsupported provider "${provider}". Use a built-in provider or "compatible/<model>" with compatible_base_url in settings.json.`,
     );
   }
 

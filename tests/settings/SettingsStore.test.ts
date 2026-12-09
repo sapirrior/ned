@@ -30,7 +30,8 @@ describe("SettingsStore", () => {
         NED_EFFORT: "high",
         NED_COMMAND_PREFIX: "?",
         NED_MEMORY_CHAR_LIMIT: "3000",
-        OPENAI_BASE_URL: "https://custom.openai.example/v1",
+        COMPATIBLE_BASE_URL: "https://custom.compatible.example/v1",
+        OPENAI_BASE_URL: "https://ignored.openai.example/v1",
       },
     });
 
@@ -40,8 +41,8 @@ describe("SettingsStore", () => {
     expect(settings.effort).toBe("high");
     expect(settings.command_prefix).toBe("?");
     expect(settings.memory_char_limit).toBe(3000);
-    expect(settings.providers.openai?.base_url).toBe(
-      "https://custom.openai.example/v1",
+    expect(settings.compatible_base_url).toBe(
+      "https://custom.compatible.example/v1",
     );
 
     const filePath = resolveSettingsPath(tempDir);
@@ -71,7 +72,7 @@ describe("SettingsStore", () => {
         NED_MODEL: "anthropic/claude-3-5-sonnet",
         NED_EFFORT: "max",
         NED_COMMAND_PREFIX: "$",
-        OPENAI_BASE_URL: "https://override.example/v1",
+        COMPATIBLE_BASE_URL: "https://override.example/v1",
       },
     });
 
@@ -80,7 +81,7 @@ describe("SettingsStore", () => {
     expect(settings.model).toBe("openai/gpt-4.1");
     expect(settings.effort).toBe("low");
     expect(settings.command_prefix).toBe("!");
-    expect(settings.providers.openai).toBeUndefined();
+    expect(settings.compatible_base_url).toBeUndefined();
   });
 
   test("preserves malformed settings.json and throws on startup", async () => {
@@ -115,10 +116,10 @@ describe("SettingsStore", () => {
 
     await expect(
       store.update({
-        providers: { openai: { base_url: "ftp://invalid.example" } },
+        compatible_base_url: "ftp://invalid.example",
       }),
     ).rejects.toThrow();
-    expect(store.getSettings().providers).toEqual({});
+    expect(store.getSettings().compatible_base_url).toBeUndefined();
   });
 
   test("serializes concurrent updates without losing fields", async () => {

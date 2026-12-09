@@ -34,14 +34,6 @@ const httpUrlSchema = z
     "base_url must use http:// or https://",
   );
 
-export const providerSettingsEntrySchema = z
-  .object({
-    base_url: httpUrlSchema.optional(),
-  })
-  .strict();
-
-export type ProviderSettingsEntry = z.infer<typeof providerSettingsEntrySchema>;
-
 export const nedSettingsSchema = z
   .object({
     schema_version: z.literal(defaultSchemaVersion),
@@ -80,7 +72,7 @@ export const nedSettingsSchema = z
       .int()
       .positive()
       .max(50 * 1024 * 1024),
-    providers: z.record(z.string().min(1), providerSettingsEntrySchema),
+    compatible_base_url: httpUrlSchema.optional(),
   })
   .strict();
 
@@ -109,6 +101,5 @@ export function createDefaultSettings(ownerId: string): NedSettings {
     workspace_max_upload_bytes: defaultWorkspaceMaxUploadBytes,
     workspace_max_read_bytes: defaultWorkspaceMaxReadBytes,
     workspace_max_write_bytes: defaultWorkspaceMaxWriteBytes,
-    providers: {},
   };
 }

@@ -94,7 +94,7 @@ export class Application {
     if (settings.model !== "dummy") {
       try {
         resolveModelAndAuth(settings.model, {
-          providerSettings: settings.providers,
+          compatibleBaseUrl: settings.compatible_base_url,
         });
         credentialsConfigured = true;
       } catch {
