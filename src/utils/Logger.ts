@@ -61,6 +61,34 @@ function formatConsoleLine(
   return `[${timestamp}] [${level.toUpperCase()}]${category} ${redactSecrets(message)}${redactSecrets(suffix)}`;
 }
 
+function formatErrorValue(err: unknown): string {
+  if (err instanceof Error) {
+    return err.stack ?? err.message;
+  }
+  if (typeof err === "string") {
+    return err;
+  }
+  if (err !== null && typeof err === "object") {
+    const record = err as Record<string, unknown>;
+    if (typeof record.stack === "string" && record.stack.trim()) {
+      return record.stack;
+    }
+    if (typeof record.message === "string" && record.message.trim()) {
+      const prefix =
+        typeof record.name === "string" && record.name.trim()
+          ? `${record.name}: `
+          : "";
+      return `${prefix}${record.message}`;
+    }
+    try {
+      return JSON.stringify(err);
+    } catch {
+      return String(err);
+    }
+  }
+  return String(err);
+}
+
 export class NedLogger {
   private minLevel: LogLevel = "info";
 
@@ -89,11 +117,7 @@ export class NedLogger {
 
   error(message: string, err?: unknown, meta?: LogMetadata): void {
     const detail =
-      err instanceof Error
-        ? `${message}: ${err.stack ?? err.message}`
-        : err !== undefined
-          ? `${message}: ${String(err)}`
-          : message;
+      err !== undefined ? `${message}: ${formatErrorValue(err)}` : message;
     this.emit("error", detail, meta);
   }
 
