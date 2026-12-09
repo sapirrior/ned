@@ -178,6 +178,7 @@ Everything Ned stores lives in one folder (`./.ned` by default, or `NED_HOME_DIR
 ```text
 <NED_HOME>/
   settings.json       # Validated configuration (no secrets)
+  model_catalog.json  # Cached models.dev context limits (refreshed every 24h)
   tasks.json          # Scheduled one-time and recurring tasks
   history.db          # SQLite + FTS5 searchable message history
   thread/             # Hernex main conversation transcript

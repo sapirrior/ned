@@ -26,7 +26,7 @@ All commands start with your configured command prefix (by default `!`).
 | `!model <provider/model>` | Switches Ned to a different model (e.g., `!model openai/gpt-4.1` or `!model google/gemini-2.5-flash`) and saves it to `settings.json`.                                                                              |
 | `!effort`                 | Shows the current reasoning effort level.                                                                                                                                                                           |
 | `!effort <level>`         | Sets reasoning effort (`provider-default`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`) and saves it to `settings.json`.                                                                             |
-| `!context`                | Displays a full status snapshot: model, effort, busy/idle state, active thread turn/message/tool counts, token usage, memory character counts vs. limits, history count, scheduled tasks, and your `NED_HOME` path. |
+| `!context`                | Displays a clean embed with your active model, context window usage bar (auto-compacts at 75%), active thread turn/message/tool counts, thread token usage, memory character counts vs. limits, and history entry count. |
 | `!archive`                | Packs your entire `<NED_HOME>` directory (settings, memories, history, thread, tasks, and workspace) into a `.tar.gz` file and sends it to you in Discord DM so you can back up or move Ned to another server.      |
 
 ---
