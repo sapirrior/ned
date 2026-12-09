@@ -46,6 +46,38 @@ function buildProgressBar(ratio: number, width = 12): string {
   return `${"█".repeat(filled)}${"░".repeat(width - filled)}`;
 }
 
+const maxEmbedDescriptionChars = 4000;
+
+function embedReply(
+  title: string,
+  description: string,
+  options: {
+    fields?: readonly CommandEmbedField[];
+    footer?: string;
+    reply?: string;
+    attachment?: CommandAttachment;
+  } = {},
+): CommandResult {
+  const embedDescription =
+    description.length > maxEmbedDescriptionChars
+      ? `${description.slice(0, maxEmbedDescriptionChars - 3)}...`
+      : description;
+
+  return {
+    handled: true,
+    ignored: false,
+    reply: options.reply ?? description,
+    embed: {
+      title,
+      description: embedDescription,
+      color: defaultEmbedColor,
+      fields: options.fields ?? [],
+      ...(options.footer ? { footer: options.footer } : {}),
+    },
+    ...(options.attachment ? { attachment: options.attachment } : {}),
+  };
+}
+
 function isInsideDir(root: string, candidate: string): boolean {
   const rel = relative(root, candidate);
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
@@ -101,7 +133,7 @@ export async function handleCommand(
   if (!body) {
     return engine.isBusy
       ? { handled: true, ignored: true, reply: "" }
-      : { handled: true, ignored: false, reply: "Unknown command." };
+      : embedReply("Unknown Command", "No command specified.");
   }
 
   const firstSpace = body.search(/\s/);
@@ -116,30 +148,21 @@ export async function handleCommand(
 
   if (name === "stop") {
     if (!engine.isBusy) {
-      return {
-        handled: true,
-        ignored: false,
-        reply: "No active response is running.",
-      };
+      return embedReply("Stop", "No active response is running.");
     }
     engine.abort("Stopped by user.");
-    return {
-      handled: true,
-      ignored: false,
-      reply: "Stopping active response.",
-    };
+    return embedReply("Stop", "Stopping active response.");
   }
 
   if (name === "clear") {
     try {
       await engine.resetChat();
-      return { handled: true, ignored: false, reply: "Transcript cleared." };
+      return embedReply("Transcript Cleared", "Transcript cleared.");
     } catch (err) {
-      return {
-        handled: true,
-        ignored: false,
-        reply: err instanceof Error ? err.message : String(err),
-      };
+      return embedReply(
+        "Clear Failed",
+        err instanceof Error ? err.message : String(err),
+      );
     }
   }
 
@@ -147,72 +170,61 @@ export async function handleCommand(
     const homeDir = engine.getHomeDir();
     if (!arg) {
       const memories = await readAllMemories(homeDir);
-      return {
-        handled: true,
-        ignored: false,
-        reply: memories.soul.trim() ? memories.soul : "(SOUL.md is empty)",
-      };
+      const soul = memories.soul;
+      if (!soul.trim()) {
+        return embedReply("SOUL.md", "(SOUL.md is empty)");
+      }
+      const footer =
+        soul.length > maxEmbedDescriptionChars
+          ? `Showing ${formatNumber(maxEmbedDescriptionChars - 3)} / ${formatNumber(soul.length)} chars`
+          : `${formatNumber(soul.length)} chars`;
+      return embedReply("SOUL.md", soul, { footer });
     }
 
     const soulPath = resolveMemoryFilePath(homeDir, "soul");
     await Bun.write(soulPath, arg);
-    return {
-      handled: true,
-      ignored: false,
-      reply: `Updated SOUL.md (${arg.length} chars).`,
-    };
+    return embedReply(
+      "SOUL.md Updated",
+      `Updated \`SOUL.md\` (${formatNumber(arg.length)} chars).`,
+      { reply: `Updated SOUL.md (${arg.length} chars).` },
+    );
   }
 
   if (name === "model") {
     if (!arg) {
-      return {
-        handled: true,
-        ignored: false,
-        reply: `Current model: \`${engine.model}\``,
-      };
+      return embedReply("Model", `Current model: \`${engine.model}\``);
     }
 
     try {
       const updated = await engine.setModel(arg);
-      return {
-        handled: true,
-        ignored: false,
-        reply: `Model set to \`${updated.model}\`.`,
-      };
+      return embedReply("Model Updated", `Model set to \`${updated.model}\`.`);
     } catch (err) {
-      return {
-        handled: true,
-        ignored: false,
-        reply: err instanceof Error ? err.message : String(err),
-      };
+      return embedReply(
+        "Model Error",
+        err instanceof Error ? err.message : String(err),
+      );
     }
   }
 
   if (name === "effort") {
     if (!arg) {
-      return {
-        handled: true,
-        ignored: false,
-        reply: `Current effort: \`${engine.effort}\``,
-      };
+      return embedReply("Effort", `Current effort: \`${engine.effort}\``);
     }
 
     const normalized = arg.toLowerCase();
     if (!isValidEffort(normalized)) {
-      return {
-        handled: true,
-        ignored: false,
-        reply:
-          "Invalid effort. Valid values: `provider-default`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`.",
-      };
+      return embedReply(
+        "Invalid Effort",
+        "Valid values: `provider-default`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`.",
+        {
+          reply:
+            "Invalid effort. Valid values: `provider-default`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`.",
+        },
+      );
     }
 
     await engine.setEffort(normalized);
-    return {
-      handled: true,
-      ignored: false,
-      reply: `Effort set to \`${normalized}\`.`,
-    };
+    return embedReply("Effort Updated", `Effort set to \`${normalized}\`.`);
   }
 
   if (name === "context") {
@@ -271,21 +283,19 @@ export async function handleCommand(
       const files = await collectHomeFiles(info.homeDir);
       const fileCount = Object.keys(files).length;
       if (fileCount === 0) {
-        return {
-          handled: true,
-          ignored: false,
-          reply: "Ned home directory is empty; nothing to archive.",
-        };
+        return embedReply(
+          "Archive",
+          "Ned home directory is empty; nothing to archive.",
+        );
       }
 
       const archive = new Bun.Archive(files, { compress: "gzip" });
       const archiveBytes = await archive.bytes();
       if (archiveBytes.byteLength > info.maxArchiveBytes) {
-        return {
-          handled: true,
-          ignored: false,
-          reply: `Archive is too large to send via Discord (${formatBytes(archiveBytes.byteLength)} > ${formatBytes(info.maxArchiveBytes)} limit).`,
-        };
+        return embedReply(
+          "Archive Too Large",
+          `Archive is too large to send via Discord (${formatBytes(archiveBytes.byteLength)} > ${formatBytes(info.maxArchiveBytes)} limit).`,
+        );
       }
 
       const stamp = new Date()
@@ -294,27 +304,28 @@ export async function handleCommand(
         .replace(/Z$/, "Z");
       const filename = `ned-home-${stamp}.tar.gz`;
 
-      return {
-        handled: true,
-        ignored: false,
+      return embedReply("Backup Archive", `Ready: \`${filename}\``, {
+        fields: [
+          { name: "Files", value: formatNumber(fileCount), inline: true },
+          {
+            name: "Size",
+            value: formatBytes(archiveBytes.byteLength),
+            inline: true,
+          },
+        ],
         reply: `Backup archive ready: \`${filename}\` (${fileCount} files, ${formatBytes(archiveBytes.byteLength)}).`,
         attachment: {
           filename,
           buffer: Buffer.from(archiveBytes),
         },
-      };
+      });
     } catch (err) {
-      return {
-        handled: true,
-        ignored: false,
-        reply: `Failed to create archive: ${err instanceof Error ? err.message : String(err)}`,
-      };
+      return embedReply(
+        "Archive Failed",
+        `Failed to create archive: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
   }
 
-  return {
-    handled: true,
-    ignored: false,
-    reply: `Unknown command: \`${prefix}${name}\``,
-  };
+  return embedReply("Unknown Command", `Unknown command: \`${prefix}${name}\``);
 }

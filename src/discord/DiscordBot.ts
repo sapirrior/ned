@@ -297,16 +297,9 @@ export class NedDiscordBot implements StatusController {
         this.commandPrefix,
       );
       if (!result.ignored) {
-        if (result.attachment) {
-          const attachment = new AttachmentBuilder(result.attachment.buffer, {
-            name: result.attachment.filename,
-          });
-          await this.sender.sendAttachment(dmChannel, {
-            content: result.reply || undefined,
-            files: [attachment],
-          });
-        } else if (result.embed) {
-          const embed = new EmbedBuilder()
+        let embed: EmbedBuilder | undefined;
+        if (result.embed) {
+          embed = new EmbedBuilder()
             .setTitle(result.embed.title)
             .setColor(result.embed.color)
             .addFields(
@@ -322,6 +315,19 @@ export class NedDiscordBot implements StatusController {
           if (result.embed.footer) {
             embed.setFooter({ text: result.embed.footer });
           }
+        }
+
+        if (result.attachment) {
+          const attachment = new AttachmentBuilder(result.attachment.buffer, {
+            name: result.attachment.filename,
+          });
+          await this.sender.sendAttachment(dmChannel, {
+            ...(embed
+              ? { embeds: [embed] }
+              : { content: result.reply || undefined }),
+            files: [attachment],
+          });
+        } else if (embed) {
           await this.sender.sendAttachment(dmChannel, { embeds: [embed] });
         } else if (result.reply) {
           await this.sender.sendText(dmChannel, result.reply);
