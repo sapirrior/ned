@@ -1,6 +1,7 @@
 import {
   AgentEngine,
   type AgentReasoningLevel,
+  CURRENT_TRANSCRIPT_VERSION,
   FileThreadStore,
   type ModelMessage,
   type StepTokenUsage,
@@ -25,7 +26,11 @@ import {
   type HistorySource,
   type HistoryStore,
 } from "../history/index.ts";
-import { logger } from "../utils/index.ts";
+import {
+  compactMessages,
+  findModelContextLimit,
+  logger,
+} from "../utils/index.ts";
 import { buildSystemPrompt, formatPreTurnContext } from "../prompts/index.ts";
 import { createSettingsStore, type SettingsStore } from "../settings/index.ts";
 import type { TaskStore } from "../tasks/index.ts";
@@ -39,7 +44,11 @@ import {
 import { WorkspaceService } from "../workspace/index.ts";
 import { createNedToolRegistry } from "./NedToolRegistry.ts";
 import type { PendingContextItem } from "./PendingContextInbox.ts";
-import { type ProviderConfigMap, resolveModelAndAuth } from "./ProviderAuth.ts";
+import {
+  type ProviderConfigMap,
+  type ResolvedProvider,
+  resolveModelAndAuth,
+} from "./ProviderAuth.ts";
 
 export interface NedEngineOptions {
   readonly homeDir?: string;
@@ -128,6 +137,8 @@ export interface NedContextInfo {
   readonly memoryLimit: number;
   readonly homeDir: string;
   readonly maxArchiveBytes: number;
+  readonly contextLimit: number | null;
+  readonly estimatedContextTokens: number;
   readonly usage: StepTokenUsage;
 }
 
@@ -157,6 +168,7 @@ export interface TurnDispatcher {
 }
 
 export const mainThreadId = "main";
+const autoCompactThresholdRatio = 0.75;
 
 export function resolveThreadHomeDir(homeDir: string): string {
   const base = homeDir.replace(/\/+$/, "");
@@ -179,6 +191,7 @@ export class NedEngine implements TurnDispatcher {
   private readonly tools: ToolRegistry;
   private currentModel: string;
   private currentEffort: AgentReasoningLevel;
+  private lastStepTokens: number | undefined;
   private running = false;
   private activeTurnPromise: Promise<unknown> | undefined;
   private activeArtifactSender: ArtifactSender | undefined;
@@ -365,12 +378,134 @@ export class NedEngine implements TurnDispatcher {
       reasoning: this.currentEffort,
     });
     this.engine = this.createAgentEngine([], 0);
+    this.lastStepTokens = undefined;
+  }
+
+  private estimateMessagesTokens(
+    messages: readonly ModelMessage[],
+    extraText = "",
+  ): number {
+    let totalChars = extraText.length;
+    for (const msg of messages) {
+      totalChars += JSON.stringify(msg).length;
+    }
+    return Math.ceil(totalChars / 4);
+  }
+
+  private getCurrentContextTokens(extraText = ""): number {
+    if (this.lastStepTokens !== undefined) {
+      return this.lastStepTokens + Math.ceil(extraText.length / 4);
+    }
+    return this.estimateMessagesTokens(this.engine.messages, extraText);
+  }
+
+  private async maybeAutoCompact(
+    userPrompt: string,
+    resolved: ResolvedProvider,
+  ): Promise<void> {
+    if (this.engine.messages.length === 0) return;
+
+    try {
+      const contextLimit = await findModelContextLimit(resolved.modelId, {
+        homeDir: this.homeDir,
+      });
+      if (!contextLimit) return;
+
+      const estimatedTokens = this.getCurrentContextTokens(userPrompt);
+      const thresholdTokens = Math.floor(
+        contextLimit * autoCompactThresholdRatio,
+      );
+      if (estimatedTokens < thresholdTokens) return;
+
+      logger.info(
+        `Auto-compacting main thread (estimatedTokens=${estimatedTokens}, contextLimit=${contextLimit}, threshold=${thresholdTokens})`,
+        { subsystem: "engine" },
+      );
+
+      const result = await compactMessages({
+        model: resolved.modelId,
+        apiKey: resolved.apiKey,
+        baseUrl: resolved.baseUrl,
+        messages: this.engine.messages,
+      });
+
+      if (!result.ok || !result.summary) {
+        logger.warn(
+          `Auto-compaction skipped: ${result.error ?? "empty summary"}`,
+          { subsystem: "engine" },
+        );
+        return;
+      }
+
+      const seedUserPrompt = `<compacted-context>\n${result.summary}\n</compacted-context>`;
+      const seedMessages: ModelMessage[] = [
+        {
+          role: "user",
+          content: seedUserPrompt,
+        },
+        {
+          role: "assistant",
+          content:
+            "Understood. I have the compacted conversation context and am ready to continue.",
+        },
+      ];
+
+      await this.threads.deleteThread(mainThreadId);
+      await this.threads.createThread({
+        id: mainThreadId,
+        workingDirectory: this.homeDir,
+        model: this.currentModel,
+        reasoning: this.currentEffort,
+      });
+
+      const baseTimestamp = Date.now();
+      await this.threads.appendTranscript(mainThreadId, {
+        version: CURRENT_TRANSCRIPT_VERSION,
+        type: "turnStarted",
+        turnIndex: 0,
+        userPrompt: seedUserPrompt,
+        timestamp: baseTimestamp,
+      });
+      for (let i = 0; i < seedMessages.length; i++) {
+        await this.threads.appendTranscript(mainThreadId, {
+          version: CURRENT_TRANSCRIPT_VERSION,
+          type: "modelMessage",
+          turnIndex: 0,
+          message: seedMessages[i]!,
+          timestamp: baseTimestamp + 1 + i,
+        });
+      }
+      await this.threads.appendTranscript(mainThreadId, {
+        version: CURRENT_TRANSCRIPT_VERSION,
+        type: "turnFinished",
+        turnIndex: 0,
+        finishReason: "completed",
+        usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+        timestamp: baseTimestamp + seedMessages.length + 1,
+      });
+
+      this.engine = this.createAgentEngine(seedMessages, 1);
+      this.lastStepTokens = undefined;
+
+      logger.info(
+        `Auto-compaction completed (summaryChars=${result.summary.length}, attempts=${result.attempts})`,
+        { subsystem: "engine" },
+      );
+    } catch (err) {
+      logger.warn(
+        `Auto-compaction failed, continuing without compacting: ${err instanceof Error ? err.message : String(err)}`,
+        { subsystem: "engine" },
+      );
+    }
   }
 
   async getContextInfo(): Promise<NedContextInfo> {
-    const [threadMeta, memories] = await Promise.all([
+    const [threadMeta, memories, contextLimit] = await Promise.all([
       this.threads.getThread(mainThreadId),
       readAllMemories(this.homeDir),
+      findModelContextLimit(this.currentModel, { homeDir: this.homeDir }).catch(
+        () => null,
+      ),
     ]);
     let userMessages = 0;
     let assistantMessages = 0;
@@ -420,6 +555,8 @@ export class NedEngine implements TurnDispatcher {
       homeDir: this.homeDir,
       maxArchiveBytes:
         persisted?.workspace_max_upload_bytes ?? defaultWorkspaceMaxUploadBytes,
+      contextLimit,
+      estimatedContextTokens: this.getCurrentContextTokens(),
       usage,
     };
   }
@@ -543,6 +680,8 @@ export class NedEngine implements TurnDispatcher {
       };
 
       try {
+        await this.maybeAutoCompact(userPrompt, resolved);
+
         for await (const event of this.engine.runTurn({
           userPrompt,
           model: resolved.modelId,
@@ -608,6 +747,13 @@ export class NedEngine implements TurnDispatcher {
               this.pendingInjectedHistoryItems = [];
             }
             callbacks.onToolFinished?.(event.callId);
+          } else if (event.type === "stepFinished" && event.usage) {
+            const stepTokens =
+              event.usage.promptTokens + event.usage.completionTokens ||
+              event.usage.totalTokens;
+            if (stepTokens > 0) {
+              this.lastStepTokens = stepTokens;
+            }
           } else if (event.type === "error" && event.isFatal) {
             logger.error(`Fatal engine event (${event.origin})`, event.error, {
               subsystem: "engine",

@@ -19,7 +19,7 @@ All commands start with your configured command prefix (by default `!`).
 | Command                   | What it does                                                                                                                                                                                                        |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `!stop`                   | Immediately stops Ned's active response. This is the **only** command that works while Ned is busy.                                                                                                                 |
-| `!reset`                  | Clears the active `main` conversation transcript so you can start fresh. Your `memories/` (`SOUL.md`, `USER.md`, `MEMORY.md`), `history.db`, `workspace/`, and `tasks.json` are **kept safe**.                      |
+| `!clear`                   | Clears the active `main` conversation transcript so you can start fresh (Ned also auto-compacts at 75% context usage). Your `memories/` (`SOUL.md`, `USER.md`, `MEMORY.md`), `history.db`, `workspace/`, and `tasks.json` are **kept safe**. |
 | `!soul`                   | Shows the current contents of `SOUL.md`.                                                                                                                                                                            |
 | `!soul <text>`            | Replaces `SOUL.md` with `<text>` (useful for tuning Ned's personality or tone).                                                                                                                                     |
 | `!model`                  | Shows the currently active AI model.                                                                                                                                                                                |
@@ -66,7 +66,7 @@ Ned has two kinds of memory:
   - `MEMORY.md` — durable notes Ned wants to remember across resets.
   - These files are injected into the **system prompt** at the start of every turn (not repeated inside every chat message). You can ask Ned to remember or forget things anytime.
 - **Searchable History (`history.db`):**
-  - Completed turns (messages, tool calls, and tool-injected follow-ups) are stored in SQLite with full-text search. Even after `!reset`, Ned can still search old conversations if you ask.
+  - Completed turns (messages, tool calls, and tool-injected follow-ups) are stored in SQLite with full-text search. Even after `!clear` or auto-compaction, Ned can still search old conversations if you ask.
 
 ---
 

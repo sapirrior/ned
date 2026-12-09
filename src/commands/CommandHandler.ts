@@ -1,19 +1,35 @@
 import { lstat, readdir, readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative } from "node:path";
-import { defaultCommandPrefix } from "../constants/index.ts";
+import { defaultCommandPrefix, defaultEmbedColor } from "../constants/index.ts";
 import type { TurnDispatcher } from "../engine/index.ts";
 import { isValidEffort } from "../settings/index.ts";
 import { readAllMemories, resolveMemoryFilePath } from "../tools/index.ts";
+import { formatBytes, formatNumber } from "../utils/index.ts";
 
 export interface CommandAttachment {
   readonly filename: string;
   readonly buffer: Buffer;
 }
 
+export interface CommandEmbedField {
+  readonly name: string;
+  readonly value: string;
+  readonly inline?: boolean;
+}
+
+export interface CommandEmbed {
+  readonly title: string;
+  readonly description?: string;
+  readonly color: number;
+  readonly fields: readonly CommandEmbedField[];
+  readonly footer?: string;
+}
+
 export interface CommandResult {
   readonly handled: boolean;
   readonly ignored: boolean;
   readonly reply: string;
+  readonly embed?: CommandEmbed;
   readonly attachment?: CommandAttachment;
 }
 
@@ -24,10 +40,10 @@ export function isCommandMessage(
   return content.trimStart().startsWith(prefix);
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
+function buildProgressBar(ratio: number, width = 12): string {
+  const clamped = Math.max(0, Math.min(1, ratio));
+  const filled = Math.round(clamped * width);
+  return `${"█".repeat(filled)}${"░".repeat(width - filled)}`;
 }
 
 function isInsideDir(root: string, candidate: string): boolean {
@@ -114,10 +130,10 @@ export async function handleCommand(
     };
   }
 
-  if (name === "reset") {
+  if (name === "clear") {
     try {
       await engine.resetChat();
-      return { handled: true, ignored: false, reply: "Transcript reset." };
+      return { handled: true, ignored: false, reply: "Transcript cleared." };
     } catch (err) {
       return {
         handled: true,
@@ -203,20 +219,49 @@ export async function handleCommand(
     const info = await engine.getContextInfo();
     const reasoning =
       info.usage.reasoningTokens !== undefined && info.usage.reasoningTokens > 0
-        ? ` | ${info.usage.reasoningTokens} reasoning`
+        ? ` • ${formatNumber(info.usage.reasoningTokens)} reasoning`
         : "";
-    const lines = [
-      `**Model:** \`${info.model}\` | **Effort:** \`${info.effort}\` | **State:** ${info.isBusy ? "busy" : "idle"}`,
-      `**Thread (\`main\`):** ${info.turnCount} turns | ${info.userMessages} user | ${info.assistantMessages} assistant | ${info.toolCalls} tool calls | ${info.totalMessages} messages`,
-      `**Tokens (active thread):** ${info.usage.totalTokens} total (${info.usage.promptTokens} in / ${info.usage.completionTokens} out${reasoning})`,
-      `**Memories:** SOUL ${info.soulChars} chars | USER ${info.userChars}/${info.userLimit} | MEMORY ${info.memoryChars}/${info.memoryLimit}`,
-      `**History:** ${info.historyCount} entries | **Scheduled Tasks:** ${info.activeTasks}/${info.maxTasks}`,
-      `**Home:** \`${info.homeDir}\``,
-    ];
+    const ratio =
+      info.contextLimit !== null && info.contextLimit > 0
+        ? info.estimatedContextTokens / info.contextLimit
+        : null;
+    const pctText = ratio !== null ? `${(ratio * 100).toFixed(1)}%` : null;
+    const bar = ratio !== null ? `\`[${buildProgressBar(ratio)}]\` ` : "";
+    const windowSummary =
+      info.contextLimit !== null
+        ? `${bar}**~${formatNumber(info.estimatedContextTokens)} / ${formatNumber(info.contextLimit)}** tokens (${pctText})`
+        : `**~${formatNumber(info.estimatedContextTokens)}** tokens (limit unknown)`;
+
+    const threadValue = `${formatNumber(info.turnCount)} turns • ${formatNumber(info.totalMessages)} msgs\n${formatNumber(info.userMessages)} user • ${formatNumber(info.assistantMessages)} assistant • ${formatNumber(info.toolCalls)} tools`;
+    const tokensValue = `**${formatNumber(info.usage.totalTokens)}** total\n${formatNumber(info.usage.promptTokens)} in • ${formatNumber(info.usage.completionTokens)} out${reasoning}`;
+    const memoriesValue = `SOUL: ${formatNumber(info.soulChars)}\nUSER: ${formatNumber(info.userChars)}/${formatNumber(info.userLimit)}\nMEMORY: ${formatNumber(info.memoryChars)}/${formatNumber(info.memoryLimit)}`;
+
+    const embed: CommandEmbed = {
+      title: "Context",
+      color: defaultEmbedColor,
+      description: `\`${info.model}\`\n${windowSummary}`,
+      fields: [
+        { name: "Active Thread", value: threadValue, inline: true },
+        { name: "Thread Tokens", value: tokensValue, inline: true },
+        { name: "Memories (chars)", value: memoriesValue, inline: true },
+      ],
+      footer: `Auto-compacts at 75% • History: ${formatNumber(info.historyCount)} entries`,
+    };
+
+    const replyLines = [
+      `Model: \`${info.model}\``,
+      `Context Window: ${windowSummary}`,
+      `Active Thread: ${threadValue.replace("\n", " | ")}`,
+      `Thread Tokens: ${tokensValue.replace("\n", " | ")}`,
+      `Memories (chars): ${memoriesValue.replaceAll("\n", " | ")}`,
+      embed.footer ?? "",
+    ].filter(Boolean);
+
     return {
       handled: true,
       ignored: false,
-      reply: lines.join("\n"),
+      reply: replyLines.join("\n"),
+      embed,
     };
   }
 

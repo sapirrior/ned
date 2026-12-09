@@ -4,6 +4,7 @@ import {
   ChannelType,
   Client,
   type DMChannel,
+  EmbedBuilder,
   Events,
   GatewayIntentBits,
   type Message,
@@ -304,6 +305,24 @@ export class NedDiscordBot implements StatusController {
             content: result.reply || undefined,
             files: [attachment],
           });
+        } else if (result.embed) {
+          const embed = new EmbedBuilder()
+            .setTitle(result.embed.title)
+            .setColor(result.embed.color)
+            .addFields(
+              result.embed.fields.map((field) => ({
+                name: field.name,
+                value: field.value,
+                inline: field.inline ?? false,
+              })),
+            );
+          if (result.embed.description) {
+            embed.setDescription(result.embed.description);
+          }
+          if (result.embed.footer) {
+            embed.setFooter({ text: result.embed.footer });
+          }
+          await this.sender.sendAttachment(dmChannel, { embeds: [embed] });
         } else if (result.reply) {
           await this.sender.sendText(dmChannel, result.reply);
         }

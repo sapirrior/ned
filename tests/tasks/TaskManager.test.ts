@@ -60,6 +60,8 @@ class FakeTaskEngine implements TurnDispatcher {
       memoryLimit: 2200,
       homeDir: "/tmp/ned-fake",
       maxArchiveBytes: 25 * 1024 * 1024,
+      contextLimit: null,
+      estimatedContextTokens: 0,
       usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
     };
   }
