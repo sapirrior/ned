@@ -85,7 +85,7 @@ export NED_MODEL="google/gemini-2.5-flash" # optional on first boot
 bun run start
 ```
 
-Once connected, DM your bot on Discord. Use `!context`, `!model`, `!effort`, `!soul`, `!clear`, `!stop`, or `!archive` anytime.
+Once connected, DM your bot on Discord. Use `!context`, `!info`, `!tasks`, `!model`, `!effort`, `!soul`, `!clear`, `!stop`, or `!archive` anytime.
 
 <br />
 

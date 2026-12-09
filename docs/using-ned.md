@@ -14,20 +14,22 @@ Everything happens in **one continuous main conversation** (`main`), so you don'
 
 ## 2. Chat Commands
 
-All commands start with your configured command prefix (by default `!`).
+All commands start with your configured command prefix (by default `!`) and reply with Discord embeds.
 
-| Command                   | What it does                                                                                                                                                                                                        |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `!stop`                   | Immediately stops Ned's active response. This is the **only** command that works while Ned is busy.                                                                                                                 |
-| `!clear`                   | Clears the active `main` conversation transcript so you can start fresh (Ned also auto-compacts at 75% context usage). Your `memories/` (`SOUL.md`, `USER.md`, `MEMORY.md`), `history.db`, `workspace/`, and `tasks.json` are **kept safe**. |
-| `!soul`                   | Shows the current contents of `SOUL.md`.                                                                                                                                                                            |
-| `!soul <text>`            | Replaces `SOUL.md` with `<text>` (useful for tuning Ned's personality or tone).                                                                                                                                     |
-| `!model`                  | Shows the currently active AI model.                                                                                                                                                                                |
-| `!model <provider/model>` | Switches Ned to a different model (e.g., `!model openai/gpt-4.1` or `!model google/gemini-2.5-flash`) and saves it to `settings.json`.                                                                              |
-| `!effort`                 | Shows the current reasoning effort level.                                                                                                                                                                           |
-| `!effort <level>`         | Sets reasoning effort (`provider-default`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`) and saves it to `settings.json`.                                                                             |
-| `!context`                | Displays a clean embed with your active model, context window usage bar (auto-compacts at 75%), active thread turn/message/tool counts, thread token usage, memory character counts vs. limits, and history entry count. |
-| `!archive`                | Packs your entire `<NED_HOME>` directory (settings, memories, history, thread, tasks, and workspace) into a `.tar.gz` file and sends it to you in Discord DM so you can back up or move Ned to another server.      |
+| Command                   | What it does                                                                                                                                                                                                                                 |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `!stop`                   | Immediately stops Ned's active response. This is the **only** command that works while Ned is busy.                                                                                                                                          |
+| `!clear`                  | Clears the active `main` conversation transcript so you can start fresh (Ned also auto-compacts at 75% context usage). Your `memories/` (`SOUL.md`, `USER.md`, `MEMORY.md`), `history.db`, `workspace/`, and `tasks.json` are **kept safe**. |
+| `!soul`                   | Shows the current contents of `SOUL.md`.                                                                                                                                                                                                     |
+| `!soul <text>`            | Replaces `SOUL.md` with `<text>` (useful for tuning Ned's personality or tone).                                                                                                                                                              |
+| `!model`                  | Shows the currently active AI model.                                                                                                                                                                                                         |
+| `!model <provider/model>` | Switches Ned to a different model (e.g., `!model openai/gpt-4.1` or `!model google/gemini-2.5-flash`) and saves it to `settings.json`.                                                                                                       |
+| `!effort`                 | Shows the current reasoning effort level.                                                                                                                                                                                                    |
+| `!effort <level>`         | Sets reasoning effort (`provider-default`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`) and saves it to `settings.json`.                                                                                                      |
+| `!context`                | Displays a clean embed with your active model, context window usage bar (auto-compacts at 75%), active thread turn/message/tool counts, thread token usage, memory character counts vs. limits, and history entry count.                     |
+| `!info`                   | Shows system runtime details (platform, Bun version, uptime, RSS memory), `<NED_HOME>` storage stats, and active settings/limits.                                                                                                            |
+| `!tasks`                  | Lists your scheduled one-time and recurring tasks sorted by next run time (`time_utc`), along with task IDs and prompts.                                                                                                                     |
+| `!archive`                | Packs your entire `<NED_HOME>` directory (settings, memories, history, thread, tasks, and workspace) into a `.tar.gz` file and sends it to you in Discord DM so you can back up or move Ned to another server.                               |
 
 ---
 
