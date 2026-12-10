@@ -309,21 +309,43 @@ export async function runCommand(
     );
     const maxDisplayed = 10;
     const shown = sorted.slice(0, maxDisplayed);
-    const fields: ReplyCardField[] = shown.map((task) => {
-      const prompt =
-        task.prompt.length > 160
-          ? `${task.prompt.slice(0, 157)}...`
-          : task.prompt;
+    const describeTaskKind = (task: (typeof sorted)[number]): string => {
       const kind = task.cron
         ? `cron \`${task.cron}\` (${task.time_zone ?? "UTC"})`
         : task.once
           ? "once"
           : "interval";
-      const stateTag = task.enabled ? "" : " • paused";
+      return task.enabled ? kind : `${kind} • paused`;
+    };
+
+    const fields: ReplyCardField[] = shown.map((task) => {
+      const prompt =
+        task.prompt.length > 160
+          ? `${task.prompt.slice(0, 157)}...`
+          : task.prompt;
       const label = task.title ? `${task.title} (\`${task.id}\`)` : task.id;
+      const lines = [`Next: \`${task.time_utc}\``];
+      const statsParts: string[] = [];
+      if (task.run_count !== undefined && task.run_count > 0) {
+        statsParts.push(`Runs: ${formatNumber(task.run_count)}`);
+      }
+      if (task.last_run_utc) {
+        statsParts.push(`Last: \`${task.last_run_utc}\``);
+      }
+      if (statsParts.length > 0) {
+        lines.push(statsParts.join(" • "));
+      }
+      if (task.last_error) {
+        const errText =
+          task.last_error.length > 100
+            ? `${task.last_error.slice(0, 97)}...`
+            : task.last_error;
+        lines.push(`Error: ${errText}`);
+      }
+      lines.push(prompt);
       return {
-        name: `${label} (${kind}${stateTag})`,
-        value: `Next: \`${task.time_utc}\`\n${prompt}`,
+        name: `${label} (${describeTaskKind(task)})`,
+        value: lines.join("\n"),
         inline: false,
       };
     });
@@ -335,10 +357,13 @@ export async function runCommand(
 
     return {
       text: sorted
-        .map(
-          (t) =>
-            `${t.id} (${t.once ? "once" : "recurring"}) @ ${t.time_utc}: ${t.prompt}`,
-        )
+        .map((t) => {
+          const head = t.title ? `${t.title} (${t.id})` : t.id;
+          const runs = t.run_count ? ` [runs=${t.run_count}]` : "";
+          const last = t.last_run_utc ? ` [last=${t.last_run_utc}]` : "";
+          const err = t.last_error ? ` [err=${t.last_error}]` : "";
+          return `${head} (${describeTaskKind(t)}) @ ${t.time_utc}${runs}${last}${err}: ${t.prompt}`;
+        })
         .join("\n"),
       card: {
         title: "Scheduled Tasks",
