@@ -55,7 +55,7 @@ export function createHistoryTool(
   return {
     name: "history",
     description:
-      "Search or read past user and assistant messages from history.db (read-only). " +
+      "Search or read past user and assistant messages from the conversation archive (read-only). " +
       "Every message has a sequential index id. Use action 'search' with a query, " +
       "or action 'read' with start_id/end_id/around_id (or omit ids for most recent messages).",
     inputSchema: historyToolInputSchema,

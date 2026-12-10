@@ -18,15 +18,15 @@ export function formatPreTurnContext(
   const sections: string[] = [`Current UTC time: ${now.toISOString()}`];
 
   if (snapshot.soul.trim()) {
-    sections.push(`<soul>\n${snapshot.soul.trim()}\n</soul>`);
+    sections.push(`<persona>\n${snapshot.soul.trim()}\n</persona>`);
   }
 
   sections.push(
-    `<user_profile chars="${snapshot.user.length}/${limits.userLimit}">\n${snapshot.user.trim() || "(empty)"}\n</user_profile>`,
+    `<owner_profile chars="${snapshot.user.length}/${limits.userLimit}">\n${snapshot.user.trim() || "(empty)"}\n</owner_profile>`,
   );
 
   sections.push(
-    `<memory chars="${snapshot.memory.length}/${limits.memoryLimit}">\n${snapshot.memory.trim() || "(empty)"}\n</memory>`,
+    `<working_notes chars="${snapshot.memory.length}/${limits.memoryLimit}">\n${snapshot.memory.trim() || "(empty)"}\n</working_notes>`,
   );
 
   return sections.join("\n\n");

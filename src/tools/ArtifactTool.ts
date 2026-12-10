@@ -60,7 +60,7 @@ export function createArtifactTool(
   return {
     name: "artifact",
     description:
-      "Share an existing file from <NED_HOME>/workspace/ with the owner as a Discord attachment. " +
+      "Send an existing workspace file to the owner as an attachment. " +
       "Create or edit the file using workspace first, then pass its relative workspace_path here. " +
       `Rejects missing files, directories, outside/symlink paths, and files over ${maxBytes} bytes.`,
     inputSchema: artifactToolInputSchema,

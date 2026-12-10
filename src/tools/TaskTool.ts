@@ -54,7 +54,7 @@ export function createTaskTool(
   return {
     name: "task",
     description:
-      "Manage Ned scheduled prompts persisted in tasks.json (create, list, update, delete). " +
+      "Manage Ned scheduled prompts persisted (create, list, update, delete). " +
       "Call time first to get current UTC time. time_utc must be strict ISO-8601 UTC ending in 'Z'. " +
       `once=true runs once; once=false repeats at least ${minInterval} minutes after each completion. ` +
       "Scheduled prompts run in this same main conversation as 'Task: <prompt>'.",
