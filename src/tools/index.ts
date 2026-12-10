@@ -9,6 +9,13 @@ export type {
 } from "./ArtifactTool.ts";
 export { createHistoryTool, historyToolInputSchema } from "./HistoryTool.ts";
 export type { HistoryToolInput, HistoryToolOutput } from "./HistoryTool.ts";
+export { createMediaTool, mediaToolInputSchema } from "./MediaTool.ts";
+export type {
+  MediaToolInput,
+  MediaToolOptions,
+  MediaToolOutput,
+  ResolvedMediaProvider,
+} from "./MediaTool.ts";
 export {
   computeLineDiff,
   createMemoryTool,
