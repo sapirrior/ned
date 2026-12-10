@@ -41,3 +41,13 @@ export type {
   WorkspaceToolInput,
   WorkspaceToolOutput,
 } from "./WorkspaceTool.ts";
+export {
+  createWorkerReportTool,
+  workerReportToolInputSchema,
+} from "./WorkerReportTool.ts";
+export type {
+  WorkerReportToolInput,
+  WorkerReportToolOutput,
+} from "./WorkerReportTool.ts";
+export { createWorkerTool, workerToolInputSchema } from "./WorkerTool.ts";
+export type { WorkerToolInput, WorkerToolOutput } from "./WorkerTool.ts";

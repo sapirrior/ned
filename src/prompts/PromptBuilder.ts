@@ -38,6 +38,10 @@ export function formatInjectedContextXml(
   if (items.length === 0) return "";
   return items
     .map((item) => {
+      if (item.source === "worker_event") {
+        return `<context source="worker_event">\n${item.text}\n</context>`;
+      }
+
       const messageRef = escapeXmlText(item.messageRef);
       const receivedAt = escapeXmlText(item.receivedAtUtc);
       const body = escapeXmlText(item.text);
