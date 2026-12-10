@@ -7,7 +7,7 @@ export type HistorySource = "turn" | "tool_context" | "task";
 export interface HistoryEntryInput {
   readonly role: HistoryRole;
   readonly content: string;
-  readonly discordMessageId?: string | null;
+  readonly messageRef?: string | null;
   readonly source?: HistorySource;
 }
 
@@ -15,7 +15,7 @@ export interface HistoryMessage {
   readonly id: number;
   readonly role: HistoryRole;
   readonly content: string;
-  readonly discord_message_id: string | null;
+  readonly message_ref: string | null;
   readonly source: HistorySource;
   readonly created_at: string;
 }
@@ -66,7 +66,7 @@ export class HistoryStore {
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         role TEXT NOT NULL CHECK(role IN ('user', 'assistant', 'tool_call', 'tool_result')),
         content TEXT NOT NULL,
-        discord_message_id TEXT,
+        message_ref TEXT,
         source TEXT NOT NULL DEFAULT 'turn' CHECK(source IN ('turn', 'tool_context', 'task')),
         created_at TEXT NOT NULL
       );
@@ -103,17 +103,17 @@ export class HistoryStore {
   appendMessage(
     role: HistoryRole,
     content: string,
-    discordMessageId: string | null = null,
+    messageRef: string | null = null,
     source: HistorySource = "turn",
   ): HistoryMessage {
     const createdAt = new Date().toISOString();
-    const stmt = this.db.prepare<
+    const stmt = this.db.query<
       { id: number },
       [HistoryRole, string, string | null, HistorySource, string]
     >(
-      "INSERT INTO messages (role, content, discord_message_id, source, created_at) VALUES (?, ?, ?, ?, ?) RETURNING id;",
+      "INSERT INTO messages (role, content, message_ref, source, created_at) VALUES (?, ?, ?, ?, ?) RETURNING id;",
     );
-    const row = stmt.get(role, content, discordMessageId, source, createdAt);
+    const row = stmt.get(role, content, messageRef, source, createdAt);
     if (!row) {
       throw new Error("Failed to insert message into history.db");
     }
@@ -121,7 +121,7 @@ export class HistoryStore {
       id: row.id,
       role,
       content,
-      discord_message_id: discordMessageId,
+      message_ref: messageRef,
       source,
       created_at: createdAt,
     };
@@ -138,7 +138,7 @@ export class HistoryStore {
           this.appendMessage(
             entry.role,
             entry.content,
-            entry.discordMessageId ?? null,
+            entry.messageRef ?? null,
             entry.source ?? "turn",
           ),
         );
@@ -161,7 +161,7 @@ export class HistoryStore {
 
   count(): number {
     const row = this.db
-      .prepare<{ total: number }, []>("SELECT COUNT(*) AS total FROM messages;")
+      .query<{ total: number }, []>("SELECT COUNT(*) AS total FROM messages;")
       .get();
     return row?.total ?? 0;
   }
@@ -171,12 +171,12 @@ export class HistoryStore {
     const ftsQuery = sanitizeFtsQuery(query);
 
     if (ftsQuery) {
-      const stmt = this.db.prepare<HistorySearchResult, [string, number]>(`
+      const stmt = this.db.query<HistorySearchResult, [string, number]>(`
         SELECT
           m.id,
           m.role,
           m.content,
-          m.discord_message_id,
+          m.message_ref,
           m.source,
           m.created_at,
           snippet(messages_fts, 0, '[', ']', '...', 16) AS snippet
@@ -192,8 +192,8 @@ export class HistoryStore {
     const trimmed = query.trim();
     if (!trimmed) return [];
 
-    const likeStmt = this.db.prepare<HistoryMessage, [string, number]>(`
-      SELECT id, role, content, discord_message_id, source, created_at
+    const likeStmt = this.db.query<HistoryMessage, [string, number]>(`
+      SELECT id, role, content, message_ref, source, created_at
       FROM messages
       WHERE content LIKE ?
       ORDER BY id DESC
@@ -216,9 +216,9 @@ export class HistoryStore {
       const start = Math.max(1, Math.trunc(options.aroundId) - half);
       const end = Math.trunc(options.aroundId) + half;
       return this.db
-        .prepare<HistoryMessage, [number, number, number]>(
+        .query<HistoryMessage, [number, number, number]>(
           `
-          SELECT id, role, content, discord_message_id, source, created_at
+          SELECT id, role, content, message_ref, source, created_at
           FROM messages
           WHERE id BETWEEN ? AND ?
           ORDER BY id ASC
@@ -232,9 +232,9 @@ export class HistoryStore {
       const start = Math.max(1, Math.trunc(options.startId ?? 1));
       const end = Math.trunc(options.endId ?? Number.MAX_SAFE_INTEGER);
       return this.db
-        .prepare<HistoryMessage, [number, number, number]>(
+        .query<HistoryMessage, [number, number, number]>(
           `
-          SELECT id, role, content, discord_message_id, source, created_at
+          SELECT id, role, content, message_ref, source, created_at
           FROM messages
           WHERE id BETWEEN ? AND ?
           ORDER BY id ASC
@@ -245,9 +245,9 @@ export class HistoryStore {
     }
 
     const rows = this.db
-      .prepare<HistoryMessage, [number]>(
+      .query<HistoryMessage, [number]>(
         `
-        SELECT id, role, content, discord_message_id, source, created_at
+        SELECT id, role, content, message_ref, source, created_at
         FROM messages
         ORDER BY id DESC
         LIMIT ?;

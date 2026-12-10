@@ -329,13 +329,13 @@ describe("TurnCoordinator", () => {
       {
         role: "user",
         content: "primary",
-        discordMessageId: "m1",
+        messageRef: "m1",
         source: "turn",
       },
       {
         role: "user",
         content: "injected",
-        discordMessageId: "m2",
+        messageRef: "m2",
         source: "tool_context",
       },
     ]);
@@ -343,7 +343,7 @@ describe("TurnCoordinator", () => {
     expect(rows).toHaveLength(2);
     expect(rows[0]!.source).toBe("turn");
     expect(rows[1]!.source).toBe("tool_context");
-    expect(rows[1]!.discord_message_id).toBe("m2");
+    expect(rows[1]!.message_ref).toBe("m2");
     store.close();
   });
 });

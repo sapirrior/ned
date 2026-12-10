@@ -687,7 +687,7 @@ export class NedEngine implements TurnDispatcher {
         {
           role: "user",
           content: userPrompt,
-          discordMessageId: callbacks.userDiscordMessageId ?? null,
+          messageRef: callbacks.userDiscordMessageId ?? null,
           source: callbacks.historySource ?? "turn",
         },
       ];
@@ -706,7 +706,7 @@ export class NedEngine implements TurnDispatcher {
               turnEntries.push({
                 role: "assistant",
                 content: item.text,
-                discordMessageId: item.id,
+                messageRef: item.id,
               });
             }
             return;
@@ -715,7 +715,7 @@ export class NedEngine implements TurnDispatcher {
             turnEntries.push({
               role: "assistant",
               content: chunk,
-              discordMessageId: sent.trim(),
+              messageRef: sent.trim(),
             });
             return;
           }
@@ -723,7 +723,7 @@ export class NedEngine implements TurnDispatcher {
         turnEntries.push({
           role: "assistant",
           content: chunk,
-          discordMessageId: null,
+          messageRef: null,
         });
       };
 
@@ -785,7 +785,7 @@ export class NedEngine implements TurnDispatcher {
                 turnEntries.push({
                   role: "user",
                   content: item.text,
-                  discordMessageId: item.messageId,
+                  messageRef: item.messageId,
                   source: "tool_context",
                 });
               }
