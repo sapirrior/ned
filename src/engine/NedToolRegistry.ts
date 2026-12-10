@@ -17,6 +17,7 @@ import {
   createHistoryTool,
   createMediaTool,
   createMemoryTool,
+  createSkillTool,
   createTaskTool,
   createTimeTool,
   createWorkerReportTool,
@@ -30,6 +31,7 @@ export interface NedToolContext {
   readonly homeDir: string;
   readonly memoryLimit: number;
   readonly userLimit: number;
+  readonly maxReadBytes?: number;
   readonly maxUploadBytes?: number;
   readonly minimumTaskIntervalMinutes?: number;
   readonly historyStore?: HistoryStore;
@@ -41,9 +43,11 @@ export interface NedToolContext {
 }
 
 export interface WorkerToolRegistryContext {
+  readonly homeDir?: string;
   readonly historyStore?: HistoryStore;
   readonly workspaceService: WorkspaceService;
   readonly resolveMediaProvider?: () => ResolvedMediaProvider;
+  readonly maxReadBytes?: number;
   readonly maxUploadBytes?: number;
   readonly reportSink: WorkerReportSink;
 }
@@ -72,6 +76,12 @@ const coreToolProviders: readonly NedToolProvider[] = [
       : [],
   (ctx) => (ctx.workerControl ? [createWorkerTool(ctx.workerControl)] : []),
   (ctx) => [createWorkspaceTool(ctx.workspaceService)],
+  (ctx) => [
+    createSkillTool({
+      homeDir: ctx.homeDir,
+      maxReadBytes: ctx.maxReadBytes,
+    }),
+  ],
   (ctx) =>
     ctx.resolveMediaProvider
       ? [
@@ -130,6 +140,14 @@ export function createWorkerToolRegistry(
   }
   registry.register(createTimeTool());
   registry.register(createWorkspaceTool(ctx.workspaceService));
+  if (ctx.homeDir) {
+    registry.register(
+      createSkillTool({
+        homeDir: ctx.homeDir,
+        maxReadBytes: ctx.maxReadBytes,
+      }),
+    );
+  }
   if (ctx.resolveMediaProvider) {
     registry.register(
       createMediaTool({

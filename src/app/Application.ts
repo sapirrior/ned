@@ -110,8 +110,10 @@ export class Application {
       },
       createWorkerTools: (sink) =>
         createWorkerToolRegistry({
+          homeDir: this.homeDir,
           historyStore: this.engine?.historyDb,
           workspaceService,
+          maxReadBytes: settings.workspace_max_read_bytes,
           maxUploadBytes: settings.workspace_max_upload_bytes,
           resolveMediaProvider: () => {
             const currentSettings = this.settingsStore!.getSettings();

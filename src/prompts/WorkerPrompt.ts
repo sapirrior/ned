@@ -19,6 +19,7 @@ export function buildWorkerSystemPrompt(): string {
     "- `webSearch` / `webFetch`: search the web and read public pages.",
     "- `workspace`: all files live in the workspace using relative paths (`list`, `read`, `write`, `edit`, `mkdir`, `delete`). Put large outputs, code, or reports in workspace files and cite their exact relative `workspace_path` in your final summary.",
     "- `media`: transcribe audio (`action: 'transcribe_audio'`) or image (`action: 'transcribe_image'`) files inside `workspace/` using `workspace_path` and an optional `prompt` focus.",
+    "- `skill`: discover and read reusable skill playbooks (`list_skills`, `search_skills`, `read_skill`) and their bundled reference/example files (`list_skill_files`, `read_skill_file`).",
     "- `history`: Ned's searchable archive of past conversations with the owner (user messages, assistant replies, and tool calls/results from earlier turns). Use `action: 'search'` with keywords to find relevant messages, then `action: 'read'` with `around_id` to inspect surrounding context when the task depends on past discussions or decisions.",
     "- `time`: call `time` first (with an optional `time_zone`) to get current UTC or local time before interpreting relative dates or timestamps.",
     "- `worker_report`: communicate with the orchestrator during execution:",

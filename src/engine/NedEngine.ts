@@ -48,6 +48,7 @@ import {
 import type { TaskRecord, TaskStore } from "../tasks/index.ts";
 import {
   ensureMemoryFiles,
+  ensureUserSkillsDir,
   readAllMemories,
   type ResolvedMediaProvider,
 } from "../tools/index.ts";
@@ -256,6 +257,7 @@ export class NedEngine implements TurnDispatcher {
         homeDir: this.homeDir,
         memoryLimit: this.memoryLimit,
         userLimit: this.userLimit,
+        maxReadBytes: persisted?.workspace_max_read_bytes,
         maxUploadBytes: persisted?.workspace_max_upload_bytes,
         minimumTaskIntervalMinutes: persisted?.task_minimum_interval_minutes,
         historyStore: this.history,
@@ -810,6 +812,7 @@ export async function createNedEngine(
 ): Promise<NedEngine> {
   const homeDir = options.homeDir ?? resolveHomeDir();
   await ensureMemoryFiles(homeDir);
+  await ensureUserSkillsDir(homeDir);
 
   const store = options.historyStore ?? (await createHistoryStore({ homeDir }));
   const settings =
