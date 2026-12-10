@@ -1,5 +1,13 @@
-import { generateText, type ModelMessage } from "@amaranthic/hernex";
+import {
+  type AgentReasoningLevel,
+  CURRENT_TRANSCRIPT_VERSION,
+  type FileThreadStore,
+  generateText,
+  type ModelMessage,
+} from "@amaranthic/hernex";
+import { defaultFallbackContextTokens } from "../constants/index.ts";
 import { buildCompactorPrompt } from "../prompts/index.ts";
+import { findModelContextLimit } from "./ContextFinder.ts";
 import { logger } from "./Logger.ts";
 
 const defaultMaxRetries = 3;
@@ -310,4 +318,145 @@ export async function compactMessages(
     error: null,
     attempts: totalAttempts,
   };
+}
+
+const defaultCompactThresholdRatio = 0.75;
+
+export interface MaybeCompactThreadOptions {
+  readonly homeDir: string;
+  readonly threadStore: FileThreadStore;
+  readonly threadId: string;
+  readonly messages: readonly ModelMessage[];
+  readonly lastStepTokens: number | undefined;
+  readonly model: string;
+  readonly apiKey: string;
+  readonly baseUrl: string;
+  readonly reasoning: AgentReasoningLevel;
+  readonly userPrompt: string;
+  readonly thresholdRatio?: number;
+}
+
+export interface CompactThreadOutcome {
+  readonly compacted: boolean;
+  readonly seedMessages?: readonly ModelMessage[];
+}
+
+export function estimateMessagesTokens(
+  messages: readonly ModelMessage[],
+  extraText = "",
+): number {
+  let totalChars = extraText.length;
+  for (const msg of messages) {
+    totalChars += JSON.stringify(msg).length;
+  }
+  return Math.ceil(totalChars / 4);
+}
+
+export async function maybeCompactThread(
+  options: MaybeCompactThreadOptions,
+): Promise<CompactThreadOutcome> {
+  if (options.messages.length === 0) {
+    return { compacted: false };
+  }
+
+  try {
+    const resolvedLimit = await findModelContextLimit(options.model, {
+      homeDir: options.homeDir,
+    });
+    const contextLimit = resolvedLimit ?? defaultFallbackContextTokens;
+
+    const estimatedTokens =
+      options.lastStepTokens !== undefined
+        ? options.lastStepTokens + Math.ceil(options.userPrompt.length / 4)
+        : estimateMessagesTokens(options.messages, options.userPrompt);
+
+    const ratio = options.thresholdRatio ?? defaultCompactThresholdRatio;
+    const thresholdTokens = Math.floor(contextLimit * ratio);
+    if (estimatedTokens < thresholdTokens) {
+      return { compacted: false };
+    }
+
+    logger.info(
+      `Auto-compacting thread "${options.threadId}" (estimatedTokens=${estimatedTokens}, contextLimit=${contextLimit}, threshold=${thresholdTokens})`,
+      { subsystem: "engine" },
+    );
+
+    const result = await compactMessages({
+      model: options.model,
+      apiKey: options.apiKey,
+      baseUrl: options.baseUrl,
+      messages: options.messages,
+    });
+
+    if (!result.ok || !result.summary) {
+      logger.warn(
+        `Auto-compaction skipped for "${options.threadId}": ${result.error ?? "empty summary"}`,
+        { subsystem: "engine" },
+      );
+      return { compacted: false };
+    }
+
+    const seedUserPrompt = `<compacted-context>\n${result.summary}\n</compacted-context>`;
+    const seedMessages: ModelMessage[] = [
+      {
+        role: "user",
+        content: seedUserPrompt,
+      },
+      {
+        role: "assistant",
+        content:
+          "Understood. I have the compacted conversation context and am ready to continue.",
+      },
+    ];
+
+    await options.threadStore.deleteThread(options.threadId);
+    await options.threadStore.createThread({
+      id: options.threadId,
+      workingDirectory: options.homeDir,
+      model: options.model,
+      reasoning: options.reasoning,
+    });
+
+    const baseTimestamp = Date.now();
+    await options.threadStore.appendTranscript(options.threadId, {
+      version: CURRENT_TRANSCRIPT_VERSION,
+      type: "turnStarted",
+      turnIndex: 0,
+      userPrompt: seedUserPrompt,
+      timestamp: baseTimestamp,
+    });
+    for (let i = 0; i < seedMessages.length; i++) {
+      await options.threadStore.appendTranscript(options.threadId, {
+        version: CURRENT_TRANSCRIPT_VERSION,
+        type: "modelMessage",
+        turnIndex: 0,
+        message: seedMessages[i]!,
+        timestamp: baseTimestamp + 1 + i,
+      });
+    }
+    await options.threadStore.appendTranscript(options.threadId, {
+      version: CURRENT_TRANSCRIPT_VERSION,
+      type: "turnFinished",
+      turnIndex: 0,
+      finishReason: "completed",
+      usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+      timestamp: baseTimestamp + seedMessages.length + 1,
+    });
+
+    logger.info(
+      `Auto-compaction completed for "${options.threadId}" (summaryChars=${result.summary.length}, attempts=${result.attempts})`,
+      { subsystem: "engine" },
+    );
+
+    return {
+      compacted: true,
+      seedMessages,
+    };
+  } catch (err) {
+    logger.warn(
+      `Auto-compaction failed for "${options.threadId}", continuing without compacting: ${err instanceof Error ? err.message : String(err)}`,
+      { subsystem: "engine" },
+    );
+    return { compacted: false };
+  }
 }

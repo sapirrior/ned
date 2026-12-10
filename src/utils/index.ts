@@ -1,8 +1,12 @@
 export {
   compactMessages,
+  estimateMessagesTokens,
   formatMessagesForCompaction,
+  maybeCompactThread,
   type CompactMessagesInput,
   type CompactionResult,
+  type CompactThreadOutcome,
+  type MaybeCompactThreadOptions,
 } from "./Compactor.ts";
 export {
   findModelContextLimit,

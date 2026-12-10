@@ -1,7 +1,6 @@
 import {
   AgentEngine,
   type AgentReasoningLevel,
-  CURRENT_TRANSCRIPT_VERSION,
   FileThreadStore,
   type ModelMessage,
   type StepTokenUsage,
@@ -11,8 +10,9 @@ import {
 } from "@amaranthic/hernex";
 import {
   defaultEffort,
-  defaultFallbackContextTokens,
+  defaultMaxActiveWorkers,
   defaultMaxTasks,
+  defaultMaxWorkers,
   defaultMemoryCharLimit,
   defaultModel,
   defaultUserCharLimit,
@@ -21,7 +21,11 @@ import {
   defaultWorkspaceMaxWriteBytes,
   resolveHomeDir,
 } from "../constants/index.ts";
-import type { TurnOutput } from "../contracts/index.ts";
+import type {
+  NedWorkersInfo,
+  TurnOutput,
+  WorkerControl,
+} from "../contracts/index.ts";
 import {
   createHistoryStore,
   type HistoryEntryInput,
@@ -29,9 +33,10 @@ import {
   type HistoryStore,
 } from "../history/index.ts";
 import {
-  compactMessages,
+  estimateMessagesTokens,
   findModelContextLimit,
   logger,
+  maybeCompactThread,
 } from "../utils/index.ts";
 import { buildSystemPrompt, formatPreTurnContext } from "../prompts/index.ts";
 import {
@@ -66,6 +71,7 @@ export interface NedEngineOptions {
   readonly settingsStore?: SettingsStore;
   readonly threadStore?: FileThreadStore;
   readonly taskStore?: TaskStore;
+  readonly workerControl?: WorkerControl;
   readonly workspaceService?: WorkspaceService;
   readonly extraToolProviders?: readonly NedToolProvider[];
   readonly initialMessages?: readonly ModelMessage[];
@@ -161,6 +167,8 @@ export interface TurnDispatcher {
   getContextInfo(): Promise<NedContextInfo>;
   getSystemInfo(): NedSystemInfo;
   getTasksInfo(): NedTasksInfo;
+  getWorkersInfo(): NedWorkersInfo;
+  stopWorkers?(): Promise<number>;
   setModel(model: string): Promise<ResolvedProviderCheck>;
   setEffort(effort: AgentReasoningLevel): Promise<void>;
   resetChat(): Promise<void>;
@@ -169,7 +177,6 @@ export interface TurnDispatcher {
 }
 
 export const mainThreadId = "main";
-const autoCompactThresholdRatio = 0.75;
 
 export function resolveThreadHomeDir(homeDir: string): string {
   const base = homeDir.replace(/\/+$/, "");
@@ -187,6 +194,7 @@ export class NedEngine implements TurnDispatcher {
   private readonly history: HistoryStore | undefined;
   private readonly settings: SettingsStore | undefined;
   private readonly taskStore: TaskStore | undefined;
+  private readonly workerControl: WorkerControl | undefined;
   private readonly threads: FileThreadStore;
   private readonly workspace: WorkspaceService;
   private readonly tools: ToolRegistry;
@@ -215,6 +223,7 @@ export class NedEngine implements TurnDispatcher {
     this.providerConfig = options.providerConfig;
     this.history = options.historyStore;
     this.taskStore = options.taskStore;
+    this.workerControl = options.workerControl;
     this.threads =
       options.threadStore ??
       new FileThreadStore({ home: resolveThreadHomeDir(this.homeDir) });
@@ -240,6 +249,7 @@ export class NedEngine implements TurnDispatcher {
         minimumTaskIntervalMinutes: persisted?.task_minimum_interval_minutes,
         historyStore: this.history,
         taskStore: options.taskStore,
+        workerControl: options.workerControl,
         workspaceService: this.workspace,
         getActiveOutput: () => this.activeOutput,
       },
@@ -382,121 +392,32 @@ export class NedEngine implements TurnDispatcher {
     this.lastStepTokens = undefined;
   }
 
-  private estimateMessagesTokens(
-    messages: readonly ModelMessage[],
-    extraText = "",
-  ): number {
-    let totalChars = extraText.length;
-    for (const msg of messages) {
-      totalChars += JSON.stringify(msg).length;
-    }
-    return Math.ceil(totalChars / 4);
-  }
-
   private getCurrentContextTokens(extraText = ""): number {
     if (this.lastStepTokens !== undefined) {
       return this.lastStepTokens + Math.ceil(extraText.length / 4);
     }
-    return this.estimateMessagesTokens(this.engine.messages, extraText);
+    return estimateMessagesTokens(this.engine.messages, extraText);
   }
 
   private async maybeAutoCompact(
     userPrompt: string,
     resolved: ResolvedProvider,
   ): Promise<void> {
-    if (this.engine.messages.length === 0) return;
-
-    try {
-      const resolvedLimit = await findModelContextLimit(resolved.modelId, {
-        homeDir: this.homeDir,
-      });
-      const contextLimit = resolvedLimit ?? defaultFallbackContextTokens;
-
-      const estimatedTokens = this.getCurrentContextTokens(userPrompt);
-      const thresholdTokens = Math.floor(
-        contextLimit * autoCompactThresholdRatio,
-      );
-      if (estimatedTokens < thresholdTokens) return;
-
-      logger.info(
-        `Auto-compacting main thread (estimatedTokens=${estimatedTokens}, contextLimit=${contextLimit}, threshold=${thresholdTokens})`,
-        { subsystem: "engine" },
-      );
-
-      const result = await compactMessages({
-        model: resolved.modelId,
-        apiKey: resolved.apiKey,
-        baseUrl: resolved.baseUrl,
-        messages: this.engine.messages,
-      });
-
-      if (!result.ok || !result.summary) {
-        logger.warn(
-          `Auto-compaction skipped: ${result.error ?? "empty summary"}`,
-          { subsystem: "engine" },
-        );
-        return;
-      }
-
-      const seedUserPrompt = `<compacted-context>\n${result.summary}\n</compacted-context>`;
-      const seedMessages: ModelMessage[] = [
-        {
-          role: "user",
-          content: seedUserPrompt,
-        },
-        {
-          role: "assistant",
-          content:
-            "Understood. I have the compacted conversation context and am ready to continue.",
-        },
-      ];
-
-      await this.threads.deleteThread(mainThreadId);
-      await this.threads.createThread({
-        id: mainThreadId,
-        workingDirectory: this.homeDir,
-        model: this.currentModel,
-        reasoning: this.currentEffort,
-      });
-
-      const baseTimestamp = Date.now();
-      await this.threads.appendTranscript(mainThreadId, {
-        version: CURRENT_TRANSCRIPT_VERSION,
-        type: "turnStarted",
-        turnIndex: 0,
-        userPrompt: seedUserPrompt,
-        timestamp: baseTimestamp,
-      });
-      for (let i = 0; i < seedMessages.length; i++) {
-        await this.threads.appendTranscript(mainThreadId, {
-          version: CURRENT_TRANSCRIPT_VERSION,
-          type: "modelMessage",
-          turnIndex: 0,
-          message: seedMessages[i]!,
-          timestamp: baseTimestamp + 1 + i,
-        });
-      }
-      await this.threads.appendTranscript(mainThreadId, {
-        version: CURRENT_TRANSCRIPT_VERSION,
-        type: "turnFinished",
-        turnIndex: 0,
-        finishReason: "completed",
-        usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
-        timestamp: baseTimestamp + seedMessages.length + 1,
-      });
-
-      this.engine = this.createAgentEngine(seedMessages, 1);
+    const outcome = await maybeCompactThread({
+      homeDir: this.homeDir,
+      threadStore: this.threads,
+      threadId: mainThreadId,
+      messages: this.engine.messages,
+      lastStepTokens: this.lastStepTokens,
+      model: resolved.modelId,
+      apiKey: resolved.apiKey,
+      baseUrl: resolved.baseUrl,
+      reasoning: this.currentEffort,
+      userPrompt,
+    });
+    if (outcome.compacted && outcome.seedMessages) {
+      this.engine = this.createAgentEngine(outcome.seedMessages, 1);
       this.lastStepTokens = undefined;
-
-      logger.info(
-        `Auto-compaction completed (summaryChars=${result.summary.length}, attempts=${result.attempts})`,
-        { subsystem: "engine" },
-      );
-    } catch (err) {
-      logger.warn(
-        `Auto-compaction failed, continuing without compacting: ${err instanceof Error ? err.message : String(err)}`,
-        { subsystem: "engine" },
-      );
     }
   }
 
@@ -600,6 +521,33 @@ export class NedEngine implements TurnDispatcher {
       maxTasks:
         this.taskStore?.limit ?? persisted?.max_tasks ?? defaultMaxTasks,
     };
+  }
+
+  getWorkersInfo(): NedWorkersInfo {
+    const persisted = this.settings?.getSettings();
+    return {
+      workers: this.workerControl?.list() ?? [],
+      maxWorkers:
+        this.workerControl?.maxWorkers ??
+        persisted?.max_workers ??
+        defaultMaxWorkers,
+      maxActiveWorkers:
+        this.workerControl?.maxActiveWorkers ??
+        persisted?.max_active_workers ??
+        defaultMaxActiveWorkers,
+    };
+  }
+
+  async stopWorkers(): Promise<number> {
+    if (!this.workerControl) return 0;
+    const running = this.workerControl
+      .list()
+      .filter((worker) => worker.status === "running");
+    if (running.length === 0) return 0;
+    await Promise.allSettled(
+      running.map((worker) => this.workerControl!.stop(worker.id)),
+    );
+    return running.length;
   }
 
   abort(reason?: string): void {
@@ -742,7 +690,8 @@ export class NedEngine implements TurnDispatcher {
                   role: "user",
                   content: item.text,
                   messageRef: item.messageRef,
-                  source: "tool_context",
+                  source:
+                    item.source === "worker_event" ? "worker" : "tool_context",
                 });
               }
               this.pendingInjectedHistoryItems = [];

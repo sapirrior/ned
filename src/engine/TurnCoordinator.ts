@@ -1,5 +1,5 @@
 import type { AgentReasoningLevel } from "@amaranthic/hernex";
-import type { TurnOutput } from "../contracts/index.ts";
+import type { NedWorkersInfo, TurnOutput } from "../contracts/index.ts";
 import type { HistorySource } from "../history/index.ts";
 import { logger } from "../utils/index.ts";
 import { formatInjectedContextXml } from "../prompts/index.ts";
@@ -18,7 +18,7 @@ import {
   type PendingContextItem,
 } from "./PendingContextInbox.ts";
 
-export type TurnTrigger = "owner_message" | "scheduled_task";
+export type TurnTrigger = "owner_message" | "scheduled_task" | "worker_event";
 
 export type TurnPhase =
   | "idle"
@@ -43,6 +43,7 @@ export interface SubmitContextOutcome {
 export class TurnCoordinator implements TurnDispatcher {
   private readonly engine: TurnDispatcher;
   private readonly inbox: PendingContextInbox;
+  private readonly idleListeners = new Set<() => void>();
   private currentPhase: TurnPhase = "idle";
   private currentTrigger: TurnTrigger | null = null;
   private currentTurnId: string | null = null;
@@ -104,6 +105,39 @@ export class TurnCoordinator implements TurnDispatcher {
 
   getTasksInfo(): NedTasksInfo {
     return this.engine.getTasksInfo();
+  }
+
+  getWorkersInfo(): NedWorkersInfo {
+    return this.engine.getWorkersInfo();
+  }
+
+  async stopWorkers(): Promise<number> {
+    if (!this.engine.stopWorkers) return 0;
+    return await this.engine.stopWorkers();
+  }
+
+  onIdle(listener: () => void): () => void {
+    this.idleListeners.add(listener);
+    return () => {
+      this.idleListeners.delete(listener);
+    };
+  }
+
+  submitBackgroundContext(input: {
+    readonly messageRef: string;
+    readonly text: string;
+    readonly dedupKey: string;
+  }): boolean {
+    if (this.shuttingDown || this.currentPhase !== "tool_executing") {
+      return false;
+    }
+    const submitted = this.inbox.submit({
+      messageRef: input.messageRef,
+      text: input.text,
+      dedupKey: input.dedupKey,
+      source: "worker_event",
+    });
+    return submitted.accepted;
   }
 
   async setModel(model: string): Promise<ResolvedProviderCheck> {
@@ -208,6 +242,17 @@ export class TurnCoordinator implements TurnDispatcher {
       this.currentTrigger = null;
       this.currentTurnId = null;
       this.currentPhase = this.shuttingDown ? "shutting_down" : "idle";
+      if (!this.shuttingDown) {
+        for (const listener of [...this.idleListeners]) {
+          try {
+            listener();
+          } catch (err) {
+            logger.error("TurnCoordinator onIdle listener failed", err, {
+              subsystem: "engine",
+            });
+          }
+        }
+      }
     }
   }
 

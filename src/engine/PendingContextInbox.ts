@@ -8,6 +8,7 @@ export interface PendingContextItem {
   readonly messageRef: string;
   readonly text: string;
   readonly receivedAtUtc: string;
+  readonly source?: "owner_message" | "worker_event";
 }
 
 export interface PendingContextInboxOptions {
@@ -108,6 +109,7 @@ export class PendingContextInbox {
       messageRef: item.messageRef,
       text: truncated,
       receivedAtUtc: item.receivedAtUtc ?? new Date(nowMs).toISOString(),
+      ...(item.source ? { source: item.source } : {}),
     });
 
     return { accepted: true };

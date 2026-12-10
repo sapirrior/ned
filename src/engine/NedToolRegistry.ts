@@ -4,7 +4,11 @@ import {
   createWebSearchTool,
   ToolRegistry,
 } from "@amaranthic/hernex";
-import type { TurnOutput } from "../contracts/index.ts";
+import type {
+  TurnOutput,
+  WorkerControl,
+  WorkerReportSink,
+} from "../contracts/index.ts";
 import type { HistoryStore } from "../history/index.ts";
 import type { TaskStore } from "../tasks/index.ts";
 import {
@@ -14,6 +18,8 @@ import {
   createMemoryTool,
   createTaskTool,
   createTimeTool,
+  createWorkerReportTool,
+  createWorkerTool,
   createWorkspaceTool,
 } from "../tools/index.ts";
 import type { WorkspaceService } from "../workspace/index.ts";
@@ -26,8 +32,15 @@ export interface NedToolContext {
   readonly minimumTaskIntervalMinutes?: number;
   readonly historyStore?: HistoryStore;
   readonly taskStore?: TaskStore;
+  readonly workerControl?: WorkerControl;
   readonly workspaceService: WorkspaceService;
   readonly getActiveOutput: () => TurnOutput | undefined;
+}
+
+export interface WorkerToolRegistryContext {
+  readonly historyStore?: HistoryStore;
+  readonly workspaceService: WorkspaceService;
+  readonly reportSink: WorkerReportSink;
 }
 
 export type NedToolProvider = (ctx: NedToolContext) => readonly AgentTool[];
@@ -52,6 +65,7 @@ const coreToolProviders: readonly NedToolProvider[] = [
           }),
         ]
       : [],
+  (ctx) => (ctx.workerControl ? [createWorkerTool(ctx.workerControl)] : []),
   (ctx) => [createWorkspaceTool(ctx.workspaceService)],
   (ctx) => [
     createArtifactTool({
@@ -85,6 +99,23 @@ export function createNedToolRegistry(
       registry.register(tool);
     }
   }
+
+  return registry;
+}
+
+export function createWorkerToolRegistry(
+  ctx: WorkerToolRegistryContext,
+): ToolRegistry {
+  const registry = new ToolRegistry({ includeDefaults: false });
+
+  registry.register(createWebSearchTool());
+  registry.register(createWebFetchTool());
+  if (ctx.historyStore) {
+    registry.register(createHistoryTool(ctx.historyStore));
+  }
+  registry.register(createTimeTool());
+  registry.register(createWorkspaceTool(ctx.workspaceService));
+  registry.register(createWorkerReportTool(ctx.reportSink));
 
   return registry;
 }

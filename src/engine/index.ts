@@ -1,5 +1,12 @@
-export { createNedToolRegistry } from "./NedToolRegistry.ts";
-export type { NedToolContext, NedToolProvider } from "./NedToolRegistry.ts";
+export {
+  createNedToolRegistry,
+  createWorkerToolRegistry,
+} from "./NedToolRegistry.ts";
+export type {
+  NedToolContext,
+  NedToolProvider,
+  WorkerToolRegistryContext,
+} from "./NedToolRegistry.ts";
 export {
   createNedEngine,
   mainThreadId,
