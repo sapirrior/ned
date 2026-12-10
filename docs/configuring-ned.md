@@ -177,7 +177,7 @@ If you use a local LLM server (like `llama.cpp`, `vLLM`, or `Ollama` OpenAI-comp
 "compatible_base_url": "http://localhost:8080/v1"
 ```
 
-Then switch to it in Discord with `!model compatible/your-model-name` (and make sure `COMPATIBLE_API_KEY` or `NED_API_KEY` is set in your env). All other built-in providers always use their official endpoints.
+Then switch to it in Discord with `!model compatible/your-model-name` (and make sure `COMPATIBLE_API_KEY` or `NED_API_KEY` is set in your env). By default, `compatible` models assume a `200k` context window; you can override this per model with a trailing `[context]` tag between `8k` and `1m` (e.g., `!model compatible/your-model-name[128k]`). Invalid or out-of-range tags are ignored. All other built-in providers always use their official endpoints.
 
 ---
 
