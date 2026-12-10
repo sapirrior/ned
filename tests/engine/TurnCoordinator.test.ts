@@ -97,6 +97,9 @@ class FakeTurnEngine implements TurnDispatcher {
   getTasksInfo(): NedTasksInfo {
     return { tasks: [], maxTasks: 10 };
   }
+  getWorkersInfo() {
+    return { workers: [], maxWorkers: 20, maxActiveWorkers: 10 };
+  }
 
   async setModel(model: string): Promise<ResolvedProviderCheck> {
     this.model = model;

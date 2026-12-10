@@ -160,6 +160,9 @@ Located at `<NED_HOME>/settings.json` (permissions `0600`):
   "max_tasks": 10,
   "task_poll_interval_ms": 15000,
   "task_minimum_interval_minutes": 30,
+  "max_workers": 20,
+  "max_active_workers": 10,
+  "worker_max_steps": 30,
   "workspace_max_upload_bytes": 26214400,
   "workspace_max_read_bytes": 262144,
   "workspace_max_write_bytes": 10485760

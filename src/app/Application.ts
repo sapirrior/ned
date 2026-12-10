@@ -7,6 +7,7 @@ import {
 import { resolveHomeDir } from "../constants/index.ts";
 import {
   createNedEngine,
+  createWorkerToolRegistry,
   type NedEngine,
   resolveModelAndAuth,
   TurnCoordinator,
@@ -18,6 +19,11 @@ import {
   type TaskStore,
 } from "../tasks/index.ts";
 import { logger } from "../utils/index.ts";
+import {
+  createWorkerStore,
+  WorkerManager,
+  type WorkerStore,
+} from "../workers/index.ts";
 import { UploadService, WorkspaceService } from "../workspace/index.ts";
 
 export interface ApplicationOptions {
@@ -33,6 +39,8 @@ export class Application {
   private settingsStore: SettingsStore | undefined;
   private taskStore: TaskStore | undefined;
   private taskManager: TaskManager | undefined;
+  private workerStore: WorkerStore | undefined;
+  private workerManager: WorkerManager | undefined;
   private engine: NedEngine | undefined;
   private coordinator: TurnCoordinator | undefined;
   private channels: ChannelManager | undefined;
@@ -75,10 +83,43 @@ export class Application {
       maxTasks: settings.max_tasks,
     });
 
+    this.workerStore = await createWorkerStore({
+      homeDir: this.homeDir,
+      maxWorkers: settings.max_workers,
+    });
+
+    this.workerManager = new WorkerManager({
+      homeDir: this.homeDir,
+      store: this.workerStore,
+      maxActiveWorkers: settings.max_active_workers,
+      defaultMaxSteps: settings.worker_max_steps,
+      resolveProvider: () => {
+        const currentSettings = this.settingsStore!.getSettings();
+        const model = this.engine?.model ?? currentSettings.model;
+        const reasoning = this.engine?.effort ?? currentSettings.effort;
+        const resolved = resolveModelAndAuth(model, {
+          compatibleBaseUrl: currentSettings.compatible_base_url,
+        });
+        return {
+          modelId: resolved.modelId,
+          apiKey: resolved.apiKey,
+          baseUrl: resolved.baseUrl,
+          reasoning,
+        };
+      },
+      createWorkerTools: (sink) =>
+        createWorkerToolRegistry({
+          historyStore: this.engine?.historyDb,
+          workspaceService,
+          reportSink: sink,
+        }),
+    });
+
     this.engine = await createNedEngine({
       homeDir: this.homeDir,
       settingsStore: this.settingsStore,
       taskStore: this.taskStore,
+      workerControl: this.workerManager,
       workspaceService,
     });
     this.coordinator = new TurnCoordinator({
@@ -100,6 +141,26 @@ export class Application {
       host,
     });
     this.channels = channels;
+
+    this.workerManager.bindOrchestrator({
+      getPhase: () => this.coordinator!.phase,
+      hasActiveOutput: () => channels.ownerOutput() !== undefined,
+      submitBackgroundContext: (input) =>
+        this.coordinator!.submitBackgroundContext(input),
+      runWorkerWakeTurn: async (prompt) => {
+        const output = channels.ownerOutput();
+        if (!output) {
+          throw new Error("No active owner channel output.");
+        }
+        await this.coordinator!.runTurn(
+          prompt,
+          { output },
+          "worker_event",
+          "worker",
+        );
+      },
+      onIdle: (listener) => this.coordinator!.onIdle(listener),
+    });
 
     this.taskManager = new TaskManager({
       store: this.taskStore,
@@ -145,6 +206,7 @@ export class Application {
     }
 
     if (!this.shuttingDown) {
+      await this.workerManager.start();
       this.taskManager.start();
     }
   }
@@ -160,6 +222,10 @@ export class Application {
 
       if (this.taskManager) {
         this.taskManager.stop();
+      }
+
+      if (this.workerManager) {
+        await this.workerManager.stopAll(reason);
       }
 
       if (this.coordinator) {

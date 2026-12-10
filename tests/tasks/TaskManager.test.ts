@@ -95,6 +95,9 @@ class FakeTaskEngine implements TurnDispatcher {
   getTasksInfo(): NedTasksInfo {
     return { tasks: [], maxTasks: 10 };
   }
+  getWorkersInfo() {
+    return { workers: [], maxWorkers: 20, maxActiveWorkers: 10 };
+  }
   async setModel(model: string): Promise<ResolvedProviderCheck> {
     this.model = model;
     return { model, provider: "openai", baseUrl: "https://api.openai.com/v1" };

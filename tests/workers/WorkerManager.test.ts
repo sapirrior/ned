@@ -1,0 +1,277 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { WorkerReportSink } from "../../src/contracts/index.ts";
+import { createWorkerToolRegistry } from "../../src/engine/index.ts";
+import {
+  createWorkerStore,
+  type OrchestratorPhase,
+  resolveWorkerThreadHomeDir,
+  WorkerManager,
+} from "../../src/workers/index.ts";
+import { WorkspaceService } from "../../src/workspace/index.ts";
+
+let tempDir = "";
+let server: ReturnType<typeof Bun.serve> | undefined;
+
+function createChatCompletionSse(
+  text: string,
+  promptTokens = 100,
+  completionTokens = 25,
+): Response {
+  const id = `chatcmpl-${crypto.randomUUID().slice(0, 8)}`;
+  const created = Math.floor(Date.now() / 1000);
+  const chunks = [
+    `data: ${JSON.stringify({
+      id,
+      object: "chat.completion.chunk",
+      created,
+      model: "local-test",
+      choices: [
+        {
+          index: 0,
+          delta: { role: "assistant", content: text },
+          finish_reason: null,
+        },
+      ],
+    })}\n\n`,
+    `data: ${JSON.stringify({
+      id,
+      object: "chat.completion.chunk",
+      created,
+      model: "local-test",
+      choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+      usage: {
+        prompt_tokens: promptTokens,
+        completion_tokens: completionTokens,
+        total_tokens: promptTokens + completionTokens,
+      },
+    })}\n\n`,
+    "data: [DONE]\n\n",
+  ];
+  return new Response(chunks.join(""), {
+    status: 200,
+    headers: { "content-type": "text/event-stream" },
+  });
+}
+
+beforeEach(async () => {
+  tempDir = await mkdtemp(join(tmpdir(), "ned-worker-mgr-"));
+});
+
+afterEach(async () => {
+  server?.stop(true);
+  server = undefined;
+  await rm(tempDir, { recursive: true, force: true });
+});
+
+describe("WorkerManager & createWorkerToolRegistry", () => {
+  test("createWorkerToolRegistry grants execution tools + worker_report and excludes memory/worker/task/artifact", () => {
+    const workspace = new WorkspaceService({ homeDir: tempDir });
+    const sink: WorkerReportSink = {
+      ask: async () => {},
+      update: async () => {},
+    };
+    const registry = createWorkerToolRegistry({
+      workspaceService: workspace,
+      reportSink: sink,
+    });
+
+    const names = registry.list().map((t) => t.name);
+    expect(names).toContain("webSearch");
+    expect(names).toContain("webFetch");
+    expect(names).toContain("time");
+    expect(names).toContain("workspace");
+    expect(names).toContain("worker_report");
+
+    expect(names).not.toContain("memory");
+    expect(names).not.toContain("worker");
+    expect(names).not.toContain("task");
+    expect(names).not.toContain("artifact");
+  });
+
+  test("spawns in background, persists thread on disk, delivers when idle, supports wakeup message and clean delete", async () => {
+    let callCount = 0;
+    server = Bun.serve({
+      port: 0,
+      async fetch() {
+        callCount++;
+        return createChatCompletionSse(`Worker result #${callCount}`);
+      },
+    });
+
+    const store = await createWorkerStore({ homeDir: tempDir });
+    const workspace = new WorkspaceService({ homeDir: tempDir });
+    await workspace.ensureInitialized();
+
+    const wakePrompts: string[] = [];
+    let phase: OrchestratorPhase = "idle";
+    const idleListeners = new Set<() => void>();
+
+    const manager = new WorkerManager({
+      homeDir: tempDir,
+      store,
+      resolveProvider: () => ({
+        modelId: "compatible/local-test",
+        apiKey: "sk-test",
+        baseUrl: `http://127.0.0.1:${server!.port}/v1`,
+        reasoning: "none",
+      }),
+      createWorkerTools: (sink) =>
+        createWorkerToolRegistry({
+          workspaceService: workspace,
+          reportSink: sink,
+        }),
+    });
+
+    manager.bindOrchestrator({
+      getPhase: () => phase,
+      hasActiveOutput: () => true,
+      submitBackgroundContext: () => false,
+      runWorkerWakeTurn: async (prompt) => {
+        wakePrompts.push(prompt);
+      },
+      onIdle: (listener) => {
+        idleListeners.add(listener);
+        return () => idleListeners.delete(listener);
+      },
+    });
+
+    await manager.start();
+
+    const spawned = await manager.spawn({
+      title: "Check docs",
+      prompt: "Read and summarize.",
+    });
+    expect(spawned.status).toBe("running");
+
+    // Wait for background run to finish and wake turn to deliver.
+    const deadline = Date.now() + 5000;
+    while (wakePrompts.length < 1 && Date.now() < deadline) {
+      await Bun.sleep(20);
+    }
+
+    expect(wakePrompts).toHaveLength(1);
+    expect(wakePrompts[0]).toContain("[Background Worker Event]");
+    expect(wakePrompts[0]).toContain(`id="${spawned.id}"`);
+    expect(wakePrompts[0]).toContain('status="completed"');
+    expect(wakePrompts[0]).toContain("Worker result #1");
+    expect(manager.activeCount).toBe(0);
+
+    const threadDir = join(
+      resolveWorkerThreadHomeDir(tempDir),
+      "threads",
+      spawned.thread_id,
+    );
+    expect(existsSync(threadDir)).toBe(true);
+
+    const statusInfo = await manager.getStatus(spawned.id);
+    expect(statusInfo?.worker.status).toBe("completed");
+    expect(statusInfo?.worker.turn_count).toBe(1);
+    expect(statusInfo?.latestMessage).toBe("Worker result #1");
+
+    // Wake/resume existing worker for a follow-up turn.
+    const resumed = await manager.sendMessage({
+      id: spawned.id,
+      prompt: "Follow up on step 2.",
+    });
+    expect(resumed.ok).toBe(true);
+    expect(resumed.action).toBe("resumed");
+
+    while (wakePrompts.length < 2 && Date.now() < deadline) {
+      await Bun.sleep(20);
+    }
+    expect(wakePrompts).toHaveLength(2);
+    expect(wakePrompts[1]).toContain("Worker result #2");
+    expect(manager.getStatus(spawned.id)).resolves.toMatchObject({
+      worker: { turn_count: 2, status: "completed" },
+    });
+
+    // Clean delete removes both workers.json record and worker-threads/<id>/.
+    const deleted = await manager.delete(spawned.id);
+    expect(deleted.ok).toBe(true);
+    expect(store.list()).toHaveLength(0);
+    expect(existsSync(threadDir)).toBe(false);
+  });
+
+  test("queues events while streaming and flushes onIdle, and injects via tool_executing", async () => {
+    server = Bun.serve({
+      port: 0,
+      async fetch() {
+        return createChatCompletionSse("Background finished.");
+      },
+    });
+
+    const store = await createWorkerStore({ homeDir: tempDir });
+    const workspace = new WorkspaceService({ homeDir: tempDir });
+    await workspace.ensureInitialized();
+
+    let phase: OrchestratorPhase = "model_streaming_or_thinking";
+    const idleListeners = new Set<() => void>();
+    const injected: string[] = [];
+    const wakePrompts: string[] = [];
+
+    const manager = new WorkerManager({
+      homeDir: tempDir,
+      store,
+      resolveProvider: () => ({
+        modelId: "compatible/local-test",
+        apiKey: "sk-test",
+        baseUrl: `http://127.0.0.1:${server!.port}/v1`,
+        reasoning: "none",
+      }),
+      createWorkerTools: (sink) =>
+        createWorkerToolRegistry({
+          workspaceService: workspace,
+          reportSink: sink,
+        }),
+    });
+
+    manager.bindOrchestrator({
+      getPhase: () => phase,
+      hasActiveOutput: () => true,
+      submitBackgroundContext: (input) => {
+        injected.push(input.text);
+        return true;
+      },
+      runWorkerWakeTurn: async (prompt) => {
+        wakePrompts.push(prompt);
+      },
+      onIdle: (listener) => {
+        idleListeners.add(listener);
+        return () => idleListeners.delete(listener);
+      },
+    });
+
+    await manager.start();
+
+    const w1 = await manager.spawn({ title: "Job 1", prompt: "Do job 1." });
+    const deadline = Date.now() + 5000;
+    while (store.get(w1.id)?.status === "running" && Date.now() < deadline) {
+      await Bun.sleep(20);
+    }
+
+    // While streaming, event must wait instead of dropping or colliding.
+    expect(wakePrompts).toHaveLength(0);
+    expect(injected).toHaveLength(0);
+
+    // Transition to idle and notify onIdle -> queued event flushes.
+    phase = "idle";
+    for (const listener of idleListeners) listener();
+    while (wakePrompts.length < 1 && Date.now() < deadline) {
+      await Bun.sleep(20);
+    }
+    expect(wakePrompts).toHaveLength(1);
+
+    // Now test tool_executing injection path.
+    phase = "tool_executing";
+    const w2 = await manager.spawn({ title: "Job 2", prompt: "Do job 2." });
+    while (injected.length < 1 && Date.now() < deadline) {
+      await Bun.sleep(20);
+    }
+    expect(injected).toHaveLength(1);
+    expect(injected[0]).toContain(`<worker_event id="${w2.id}"`);
+  });
+});

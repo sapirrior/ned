@@ -115,8 +115,19 @@ export async function runCommand(
       : cardReply("Unknown Command", "No command specified.");
   }
 
-  if (engine.isBusy && name !== "stop") {
+  if (engine.isBusy && name !== "stop" && name !== "stopworkers") {
     return undefined;
+  }
+
+  if (name === "stopworkers") {
+    const stoppedCount = engine.stopWorkers ? await engine.stopWorkers() : 0;
+    if (stoppedCount === 0) {
+      return cardReply("Stop Workers", "No background workers are running.");
+    }
+    return cardReply(
+      "Stop Workers",
+      `Stopped ${formatNumber(stoppedCount)} running worker(s).`,
+    );
   }
 
   if (name === "stop") {
@@ -367,6 +378,61 @@ export async function runCommand(
         .join("\n"),
       card: {
         title: "Scheduled Tasks",
+        fields,
+        footer,
+      },
+    };
+  }
+
+  if (name === "workers") {
+    const { workers, maxWorkers, maxActiveWorkers } = engine.getWorkersInfo();
+    const activeCount = workers.filter((w) => w.status === "running").length;
+
+    if (workers.length === 0) {
+      return cardReply("Background Workers", "No background workers.", {
+        footer: `0/${formatNumber(maxActiveWorkers)} active • 0/${formatNumber(maxWorkers)} stored`,
+      });
+    }
+
+    const maxDisplayed = 10;
+    const shown = workers.slice(0, maxDisplayed);
+    const fields: ReplyCardField[] = shown.map((worker) => {
+      const promptPreview =
+        worker.prompt.length > 140
+          ? `${worker.prompt.slice(0, 137)}...`
+          : worker.prompt;
+      const lines = [
+        `Status: **${worker.status}** • Turns: ${formatNumber(worker.turn_count)} • Updated: \`${worker.updated_at_utc}\``,
+      ];
+      if (worker.last_error) {
+        const errText =
+          worker.last_error.length > 100
+            ? `${worker.last_error.slice(0, 97)}...`
+            : worker.last_error;
+        lines.push(`Error: ${errText}`);
+      }
+      lines.push(promptPreview);
+      return {
+        name: `${worker.title} (\`${worker.id}\`)`,
+        value: lines.join("\n"),
+        inline: false,
+      };
+    });
+
+    const footer =
+      workers.length > maxDisplayed
+        ? `Showing ${maxDisplayed} of ${formatNumber(workers.length)} • ${formatNumber(activeCount)}/${formatNumber(maxActiveWorkers)} active • ${formatNumber(workers.length)}/${formatNumber(maxWorkers)} stored`
+        : `${formatNumber(activeCount)}/${formatNumber(maxActiveWorkers)} active • ${formatNumber(workers.length)}/${formatNumber(maxWorkers)} stored`;
+
+    return {
+      text: workers
+        .map(
+          (w) =>
+            `${w.title} (${w.id}) [${w.status}] turns=${w.turn_count} updated=${w.updated_at_utc}`,
+        )
+        .join("\n"),
+      card: {
+        title: "Background Workers",
         fields,
         footer,
       },
