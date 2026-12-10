@@ -26,7 +26,6 @@ export {
 export type {
   PendingContextInboxOptions,
   PendingContextItem,
-  PendingContextKind,
   SubmitPendingResult,
 } from "./PendingContextInbox.ts";
 export { resolveModelAndAuth } from "./ProviderAuth.ts";

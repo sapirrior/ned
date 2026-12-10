@@ -41,9 +41,7 @@ import type { TaskRecord, TaskStore } from "../tasks/index.ts";
 import {
   type ArtifactSender,
   ensureMemoryFiles,
-  type ReactSender,
   readAllMemories,
-  type StatusController,
 } from "../tools/index.ts";
 import { WorkspaceService } from "../workspace/index.ts";
 import { createNedToolRegistry } from "./NedToolRegistry.ts";
@@ -68,7 +66,6 @@ export interface NedEngineOptions {
   readonly threadStore?: FileThreadStore;
   readonly taskStore?: TaskStore;
   readonly workspaceService?: WorkspaceService;
-  readonly getStatusController?: () => StatusController | undefined;
   readonly initialMessages?: readonly ModelMessage[];
   readonly initialTurnCount?: number;
 }
@@ -116,7 +113,6 @@ export interface NedTurnCallbacks {
     | string
     | void;
   readonly onArtifact?: ArtifactSender;
-  readonly onReact?: ReactSender;
   readonly onToolStarted?: (callId: string) => void;
   readonly onToolFinished?: (callId: string) => void;
   readonly onDrainPostToolContext?: () => PostToolContextDrain | undefined;
@@ -222,7 +218,6 @@ export class NedEngine implements TurnDispatcher {
   private running = false;
   private activeTurnPromise: Promise<unknown> | undefined;
   private activeArtifactSender: ArtifactSender | undefined;
-  private activeReactSender: ReactSender | undefined;
   private activePostToolDrainer:
     (() => PostToolContextDrain | undefined) | undefined;
   private pendingInjectedHistoryItems: readonly PendingContextItem[] = [];
@@ -268,8 +263,6 @@ export class NedEngine implements TurnDispatcher {
       taskStore: options.taskStore,
       workspaceService: this.workspace,
       getArtifactSender: () => this.activeArtifactSender,
-      getReactSender: () => this.activeReactSender,
-      getStatusController: options.getStatusController,
     });
 
     this.engine = this.createAgentEngine(
@@ -682,7 +675,6 @@ export class NedEngine implements TurnDispatcher {
 
     this.running = true;
     this.activeArtifactSender = callbacks.onArtifact;
-    this.activeReactSender = callbacks.onReact;
     this.activePostToolDrainer = callbacks.onDrainPostToolContext;
     this.pendingInjectedHistoryItems = [];
     const executeTurn = (async (): Promise<NedTurnResult> => {
@@ -792,10 +784,7 @@ export class NedEngine implements TurnDispatcher {
               for (const item of this.pendingInjectedHistoryItems) {
                 turnEntries.push({
                   role: "user",
-                  content:
-                    item.kind === "owner_reaction"
-                      ? `[Reaction ${item.emoji ?? ""}] ${item.text}`
-                      : item.text,
+                  content: item.text,
                   discordMessageId: item.messageId,
                   source: "tool_context",
                 });
@@ -851,7 +840,6 @@ export class NedEngine implements TurnDispatcher {
         };
       } finally {
         this.activeArtifactSender = undefined;
-        this.activeReactSender = undefined;
         this.activePostToolDrainer = undefined;
         this.pendingInjectedHistoryItems = [];
         this.activeTurnPromise = undefined;

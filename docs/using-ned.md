@@ -35,15 +35,13 @@ All commands start with your configured command prefix (by default `!`) and repl
 
 ## 3. What Happens If You Message Ned While It's Replying?
 
-Ned runs **one turn at a time** so replies never collide or get out of order. How your message (or emoji reaction) is handled depends on what Ned is doing at that exact moment:
+Ned runs **one turn at a time** so replies never collide or get out of order. How your message is handled depends on what Ned is doing at that exact moment:
 
-1. **Ned is idle**: Your message or reaction starts a new turn right away.
-2. **Ned is thinking or streaming text**: New messages and reactions are **ignored** (not queued for later). If you want to redirect Ned, send `!stop` to cancel the current turn and then send your new message.
+1. **Ned is idle**: Your message starts a new turn right away.
+2. **Ned is thinking or streaming text**: New messages are **ignored** (not queued for later). If you want to redirect Ned, send `!stop` to cancel the current turn and then send your new message.
 3. **Ned is running a tool** (for example, searching the web, reading a file in `workspace/`, or checking history):
-   - Any DM or reaction you send during that tool call is **captured** (up to the configured pending limit, default 2,000 characters per message / 10 items).
+   - Any DM you send during that tool call is **captured** (up to the configured pending limit, default 2,000 characters per message / 10 items).
    - As soon as the tool finishes, Ned automatically sees your message in context and adjusts its next step in the same turn.
-
-> **Tip:** If you react with an emoji to any message in your DM while Ned is idle (or during a tool call), Ned receives that reaction event and can respond to it.
 
 ---
 
@@ -83,13 +81,7 @@ You can ask Ned in plain language to remind you about something later or run a r
 
 ---
 
-## 7. Bot Status / Presence
-
-You can ask Ned to change its Discord bot status (`online`, `idle`, `dnd`, `invisible`) or activity text (e.g., _"Set your status to watching my reminders"_).
-
----
-
-## 8. Current Limitations
+## 7. Current Limitations
 
 Here are things Ned **does not support right now**:
 

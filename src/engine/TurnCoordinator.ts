@@ -18,7 +18,7 @@ import {
   type PendingContextItem,
 } from "./PendingContextInbox.ts";
 
-export type TurnTrigger = "owner_message" | "owner_reaction" | "scheduled_task";
+export type TurnTrigger = "owner_message" | "scheduled_task";
 
 export type TurnPhase =
   | "idle"
@@ -242,7 +242,6 @@ export class TurnCoordinator implements TurnDispatcher {
 
     if (this.currentPhase === "tool_executing") {
       const submitted = this.inbox.submit({
-        kind: "owner_message",
         messageId: options.messageId,
         text: options.prompt,
       });
@@ -251,50 +250,6 @@ export class TurnCoordinator implements TurnDispatcher {
       }
       logger.warn(
         `Rejected active-turn owner message (${options.messageId}): ${submitted.reason}`,
-      );
-      return { action: "rejected", reason: submitted.reason };
-    }
-
-    return { action: "ignored", reason: `busy_${this.currentPhase}` };
-  }
-
-  async submitOwnerReaction(options: {
-    readonly prompt: string;
-    readonly preview: string;
-    readonly messageId: string;
-    readonly emoji: string;
-    readonly ownerId: string;
-    readonly callbacks: NedTurnCallbacks;
-  }): Promise<SubmitContextOutcome> {
-    if (this.shuttingDown || this.currentPhase === "shutting_down") {
-      return { action: "ignored", reason: "shutting_down" };
-    }
-
-    const dedupKey = `reaction_add:${options.ownerId}:${options.messageId}:${options.emoji}`;
-
-    if (this.currentPhase === "idle") {
-      const result = await this.runTurn(
-        options.prompt,
-        options.callbacks,
-        "owner_reaction",
-        "turn",
-      );
-      return { action: "started", result };
-    }
-
-    if (this.currentPhase === "tool_executing") {
-      const submitted = this.inbox.submit({
-        kind: "owner_reaction",
-        messageId: options.messageId,
-        emoji: options.emoji,
-        text: options.preview,
-        dedupKey,
-      });
-      if (submitted.accepted) {
-        return { action: "injected" };
-      }
-      logger.warn(
-        `Rejected active-turn owner reaction (${options.messageId}): ${submitted.reason}`,
       );
       return { action: "rejected", reason: submitted.reason };
     }

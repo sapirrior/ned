@@ -75,7 +75,6 @@ export class Application {
       settingsStore: this.settingsStore,
       taskStore: this.taskStore,
       workspaceService,
-      getStatusController: () => this.bot,
     });
     this.coordinator = new TurnCoordinator({
       engine: this.engine,

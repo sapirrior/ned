@@ -10,21 +10,6 @@ export type {
 export { createHistoryTool, historyToolInputSchema } from "./HistoryTool.ts";
 export type { HistoryToolInput, HistoryToolOutput } from "./HistoryTool.ts";
 export {
-  createReactTool,
-  findBestMessageMatch,
-  reactToolInputSchema,
-  stringSimilarity,
-} from "./ReactTool.ts";
-export type {
-  MatchableMessage,
-  MatchedMessageResult,
-  ReactPayload,
-  ReactResult,
-  ReactSender,
-  ReactToolInput,
-  ReactToolOptions,
-} from "./ReactTool.ts";
-export {
   computeLineDiff,
   createMemoryTool,
   ensureMemoryFiles,
@@ -48,16 +33,6 @@ export type {
 } from "./TaskTool.ts";
 export { createTimeTool, timeToolInputSchema } from "./TimeTool.ts";
 export type { TimeToolInput, TimeToolOutput } from "./TimeTool.ts";
-export { createStatusTool, statusToolInputSchema } from "./StatusTool.ts";
-export type {
-  BotActivityType,
-  BotPresenceStatus,
-  StatusController,
-  StatusToolInput,
-  StatusToolOptions,
-  StatusUpdateRequest,
-  StatusUpdateResult,
-} from "./StatusTool.ts";
 export {
   createWorkspaceTool,
   workspaceToolInputSchema,

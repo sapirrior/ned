@@ -4,13 +4,9 @@ import {
   defaultPendingMessageCharLimit,
 } from "../constants/index.ts";
 
-export type PendingContextKind = "owner_message" | "owner_reaction";
-
 export interface PendingContextItem {
-  readonly kind: PendingContextKind;
   readonly messageId: string;
   readonly text: string;
-  readonly emoji?: string;
   readonly receivedAtUtc: string;
 }
 
@@ -84,18 +80,14 @@ export class PendingContextInbox {
     }
 
     const trimmed = item.text.trim();
-    if (!trimmed && item.kind === "owner_message") {
+    if (!trimmed) {
       return { accepted: false, reason: "empty_content" };
     }
 
     const nowMs = Date.now();
     this.pruneSeenKeys(nowMs);
 
-    const dedupKey =
-      item.dedupKey ??
-      (item.kind === "owner_reaction"
-        ? `reaction:${item.messageId}:${item.emoji ?? ""}`
-        : `message:${item.messageId}`);
+    const dedupKey = item.dedupKey ?? `message:${item.messageId}`;
 
     if (this.seenKeys.has(dedupKey)) {
       return { accepted: false, reason: "duplicate" };
@@ -113,10 +105,8 @@ export class PendingContextInbox {
     this.seenKeys.set(dedupKey, nowMs);
     this.totalChars += truncated.length;
     this.items.push({
-      kind: item.kind,
       messageId: item.messageId,
       text: truncated,
-      emoji: item.emoji,
       receivedAtUtc: item.receivedAtUtc ?? new Date(nowMs).toISOString(),
     });
 

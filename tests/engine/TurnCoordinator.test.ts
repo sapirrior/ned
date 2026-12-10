@@ -186,35 +186,27 @@ describe("PendingContextInbox", () => {
       maxTotalChars: 15,
     });
 
-    expect(
-      inbox.submit({ kind: "owner_message", messageId: "m0", text: "hi" })
-        .accepted,
-    ).toBe(false);
+    expect(inbox.submit({ messageId: "m0", text: "hi" }).accepted).toBe(false);
 
     inbox.openWindow("call-1");
     expect(
       inbox.submit({
-        kind: "owner_message",
         messageId: "m1",
         text: "1234567890",
       }).accepted,
     ).toBe(true);
-    expect(
-      inbox.submit({ kind: "owner_message", messageId: "m1", text: "dup" })
-        .reason,
-    ).toBe("duplicate");
-    expect(
-      inbox.submit({ kind: "owner_message", messageId: "m2", text: "123456" })
-        .reason,
-    ).toBe("max_chars_reached");
-    expect(
-      inbox.submit({ kind: "owner_message", messageId: "m3", text: "12345" })
-        .accepted,
-    ).toBe(true);
-    expect(
-      inbox.submit({ kind: "owner_message", messageId: "m4", text: "x" })
-        .reason,
-    ).toBe("max_items_reached");
+    expect(inbox.submit({ messageId: "m1", text: "dup" }).reason).toBe(
+      "duplicate",
+    );
+    expect(inbox.submit({ messageId: "m2", text: "123456" }).reason).toBe(
+      "max_chars_reached",
+    );
+    expect(inbox.submit({ messageId: "m3", text: "12345" }).accepted).toBe(
+      true,
+    );
+    expect(inbox.submit({ messageId: "m4", text: "x" }).reason).toBe(
+      "max_items_reached",
+    );
 
     const drained = inbox.drainAndClose();
     expect(drained).toHaveLength(2);
@@ -256,7 +248,7 @@ describe("TurnCoordinator", () => {
     expect(coordinator.phase).toBe("idle");
   });
 
-  test("accepts messages and reactions during tool_executing and drains once via post-tool hook", async () => {
+  test("accepts messages during tool_executing and drains once via post-tool hook", async () => {
     const fake = new FakeTurnEngine();
     const coordinator = new TurnCoordinator({ engine: fake });
 
@@ -276,33 +268,19 @@ describe("TurnCoordinator", () => {
     });
     expect(msgDuringTool.action).toBe("injected");
 
-    const reactionDuringTool = await coordinator.submitOwnerReaction({
-      prompt: "ignored",
-      preview: "previous msg",
-      messageId: "msg-0",
-      emoji: "👍",
-      ownerId: "123456789012345678",
+    // Duplicate message should be rejected
+    const dupMsg = await coordinator.submitOwnerMessage({
+      prompt: "Also check <file> & notes",
+      messageId: "msg-2",
       callbacks: {},
     });
-    expect(reactionDuringTool.action).toBe("injected");
-
-    // Duplicate reaction should be rejected
-    const dupReaction = await coordinator.submitOwnerReaction({
-      prompt: "ignored",
-      preview: "previous msg",
-      messageId: "msg-0",
-      emoji: "👍",
-      ownerId: "123456789012345678",
-      callbacks: {},
-    });
-    expect(dupReaction.action).toBe("rejected");
-    expect(dupReaction.reason).toBe("duplicate");
+    expect(dupMsg.action).toBe("rejected");
+    expect(dupMsg.reason).toBe("duplicate");
 
     const drained = fake.drainPostTool();
     expect(drained).toBeDefined();
-    expect(drained!.items).toHaveLength(2);
+    expect(drained!.items).toHaveLength(1);
     expect(drained!.additionalContext).toContain("&lt;file&gt; &amp; notes");
-    expect(drained!.additionalContext).toContain('emoji="👍"');
 
     // Window is closed after drain
     expect(fake.drainPostTool()).toBeUndefined();

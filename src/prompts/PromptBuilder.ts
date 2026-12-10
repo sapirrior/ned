@@ -42,17 +42,6 @@ export function formatInjectedContextXml(
       const receivedAt = escapeXmlText(item.receivedAtUtc);
       const body = escapeXmlText(item.text);
 
-      if (item.kind === "owner_reaction") {
-        const emoji = escapeXmlText(item.emoji ?? "");
-        return [
-          `<context source="discord_owner_reaction">`,
-          `  <owner_reaction message_id="${messageId}" emoji="${emoji}" received_at_utc="${receivedAt}">`,
-          `    ${body}`,
-          `  </owner_reaction>`,
-          `</context>`,
-        ].join("\n");
-      }
-
       return [
         `<context source="discord_owner_message">`,
         `  <owner_message message_id="${messageId}" received_at_utc="${receivedAt}">`,

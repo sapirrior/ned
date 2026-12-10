@@ -1,5 +1,4 @@
 import {
-  ActivityType,
   AttachmentBuilder,
   ChannelType,
   Client,
@@ -8,12 +7,8 @@ import {
   Events,
   GatewayIntentBits,
   type Message,
-  type MessageReaction,
   type PartialDMChannel,
-  type PartialMessageReaction,
-  type PartialUser,
   Partials,
-  type User,
 } from "discord.js";
 import { handleCommand, isCommandMessage } from "../commands/index.ts";
 import {
@@ -22,16 +17,6 @@ import {
 } from "../constants/index.ts";
 import type { NedTurnCallbacks, TurnCoordinator } from "../engine/index.ts";
 import { logger } from "../utils/index.ts";
-import {
-  type BotActivityType,
-  type BotPresenceStatus,
-  findBestMessageMatch,
-  type ReactPayload,
-  type ReactResult,
-  type StatusController,
-  type StatusUpdateRequest,
-  type StatusUpdateResult,
-} from "../tools/index.ts";
 import {
   formatOwnerMessageWithUploads,
   type UploadService,
@@ -52,23 +37,8 @@ export interface DiscordBotOptions {
 }
 
 const initialGreeting = "Hello sir! I am Ned, your personal assistant. 👋";
-const reactionPreviewLimit = 200;
 
-function truncatePreview(text: string, limit = reactionPreviewLimit): string {
-  const normalized = text.replace(/\s+/g, " ").trim();
-  if (!normalized) return "(no text)";
-  if (normalized.length <= limit) return normalized;
-  return `${normalized.slice(0, limit - 3)}...`;
-}
-
-const activityTypeMap: Record<BotActivityType, ActivityType> = {
-  playing: ActivityType.Playing,
-  watching: ActivityType.Watching,
-  listening: ActivityType.Listening,
-  competing: ActivityType.Competing,
-};
-
-export class NedDiscordBot implements StatusController {
+export class NedDiscordBot {
   private readonly client: Client;
   private readonly token: string;
   private readonly masterId: string;
@@ -79,14 +49,6 @@ export class NedDiscordBot implements StatusController {
   private readonly onReadyCallback: (() => void | Promise<void>) | undefined;
   private ownerDmChannel: DMChannel | undefined;
   private greetingSent = false;
-  private lastPresence:
-    | {
-        readonly status: BotPresenceStatus;
-        readonly activityName?: string;
-        readonly activityType?: BotActivityType;
-      }
-    | undefined;
-  private lastStatusUpdateMs = 0;
 
   constructor(options: DiscordBotOptions) {
     this.token = resolveDiscordToken(options.token);
@@ -105,11 +67,8 @@ export class NedDiscordBot implements StatusController {
     }
 
     this.client = new Client({
-      intents: [
-        GatewayIntentBits.DirectMessages,
-        GatewayIntentBits.DirectMessageReactions,
-      ],
-      partials: [Partials.Channel, Partials.Message, Partials.Reaction],
+      intents: [GatewayIntentBits.DirectMessages],
+      partials: [Partials.Channel],
     });
 
     this.registerEvents();
@@ -127,14 +86,6 @@ export class NedDiscordBot implements StatusController {
     this.client.on(Events.MessageCreate, (message) => {
       void this.onMessage(message).catch((err) => {
         logger.error("Unhandled error in MessageCreate handler", err, {
-          subsystem: "discord",
-        });
-      });
-    });
-
-    this.client.on(Events.MessageReactionAdd, (reaction, user) => {
-      void this.onReactionAdd(reaction, user).catch((err) => {
-        logger.error("Unhandled error in MessageReactionAdd handler", err, {
           subsystem: "discord",
         });
       });
@@ -200,84 +151,6 @@ export class NedDiscordBot implements StatusController {
       return undefined;
     }
     return this.createTurnCallbacks(this.ownerDmChannel);
-  }
-
-  setStatus(request: StatusUpdateRequest): StatusUpdateResult {
-    if (!this.client.isReady() || !this.client.user) {
-      return { ok: false, error: "Discord client is not ready." };
-    }
-
-    const nextStatus = request.status ?? this.lastPresence?.status ?? "online";
-    const nextActivityName = request.clearActivity
-      ? undefined
-      : (request.activityName ?? this.lastPresence?.activityName);
-    const nextActivityType = request.clearActivity
-      ? undefined
-      : nextActivityName
-        ? (request.activityType ?? this.lastPresence?.activityType ?? "playing")
-        : undefined;
-
-    if (
-      this.lastPresence &&
-      this.lastPresence.status === nextStatus &&
-      this.lastPresence.activityName === nextActivityName &&
-      this.lastPresence.activityType === nextActivityType
-    ) {
-      return {
-        ok: true,
-        status: nextStatus,
-        activity_name: nextActivityName,
-        activity_type: nextActivityType,
-        cleared: request.clearActivity ?? false,
-        unchanged: true,
-      };
-    }
-
-    const nowMs = Date.now();
-    if (nowMs - this.lastStatusUpdateMs < 5000) {
-      return {
-        ok: false,
-        error:
-          "Status updates are rate-limited; wait a few seconds before updating again.",
-      };
-    }
-
-    try {
-      this.client.user.setPresence({
-        status: nextStatus,
-        activities: nextActivityName
-          ? [
-              {
-                name: nextActivityName,
-                type: activityTypeMap[nextActivityType ?? "playing"],
-              },
-            ]
-          : [],
-      });
-      this.lastPresence = {
-        status: nextStatus,
-        activityName: nextActivityName,
-        activityType: nextActivityType,
-      };
-      this.lastStatusUpdateMs = nowMs;
-      logger.info(`Updated Discord presence (${nextStatus})`, {
-        subsystem: "discord",
-      });
-      return {
-        ok: true,
-        status: nextStatus,
-        activity_name: nextActivityName,
-        activity_type: nextActivityType,
-        cleared: request.clearActivity ?? false,
-        unchanged: false,
-      };
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      logger.error("Failed to update Discord presence", err, {
-        subsystem: "discord",
-      });
-      return { ok: false, error: msg };
-    }
   }
 
   private async onMessage(message: Message): Promise<void> {
@@ -388,52 +261,6 @@ export class NedDiscordBot implements StatusController {
     }
   }
 
-  private async onReactionAdd(
-    reaction: MessageReaction | PartialMessageReaction,
-    user: User | PartialUser,
-  ): Promise<void> {
-    if (user.bot) return;
-    if (user.id !== this.masterId) return;
-
-    try {
-      const resolvedReaction = reaction.partial
-        ? await reaction.fetch()
-        : reaction;
-      const resolvedMessage = resolvedReaction.message.partial
-        ? await resolvedReaction.message.fetch()
-        : resolvedReaction.message;
-
-      if (resolvedMessage.channel.type !== ChannelType.DM) return;
-
-      const emoji = resolvedReaction.emoji.toString();
-      const preview = truncatePreview(resolvedMessage.content);
-      const hiddenPrompt =
-        `[Reaction event] The user reacted with "${emoji}" to message ` +
-        `(discord_message_id: ${resolvedMessage.id}): "${preview}"`;
-
-      const startedTyping = this.coordinator.phase === "idle";
-      const typingTimer = startedTyping
-        ? this.startTypingLoop(resolvedMessage.channel)
-        : null;
-      try {
-        await this.coordinator.submitOwnerReaction({
-          prompt: hiddenPrompt,
-          preview,
-          messageId: resolvedMessage.id,
-          emoji,
-          ownerId: user.id,
-          callbacks: this.createTurnCallbacks(resolvedMessage.channel),
-        });
-      } finally {
-        if (typingTimer) clearInterval(typingTimer);
-      }
-    } catch (err) {
-      logger.error("Failed to handle DM reaction", err, {
-        subsystem: "discord",
-      });
-    }
-  }
-
   private startTypingLoop(
     dmChannel: DMChannel | PartialDMChannel,
   ): ReturnType<typeof setInterval> {
@@ -463,58 +290,7 @@ export class NedDiscordBot implements StatusController {
           return { messageId };
         });
       },
-      onReact: async (payload: ReactPayload): Promise<ReactResult> => {
-        return await this.reactToDmMessage(dmChannel, payload);
-      },
     };
-  }
-
-  private async reactToDmMessage(
-    dmChannel: DMChannel | PartialDMChannel,
-    payload: ReactPayload,
-  ): Promise<ReactResult> {
-    try {
-      if (payload.messageId) {
-        const target = await dmChannel.messages.fetch(payload.messageId);
-        await target.react(payload.emoji);
-        return {
-          ok: true,
-          emoji: payload.emoji,
-          matched_message_id: target.id,
-          matched_preview: truncatePreview(target.content),
-          match_type: "id",
-        };
-      }
-
-      const query = payload.messageText ?? "";
-      const recent = await dmChannel.messages.fetch({ limit: 50 });
-      const candidates = [...recent.values()].sort(
-        (a, b) => b.createdTimestamp - a.createdTimestamp,
-      );
-      const matched = findBestMessageMatch(candidates, query);
-      if (!matched) {
-        return {
-          ok: false,
-          emoji: payload.emoji,
-          error: "No matching message found in recent DM history.",
-        };
-      }
-
-      await matched.message.react(payload.emoji);
-      return {
-        ok: true,
-        emoji: payload.emoji,
-        matched_message_id: matched.message.id,
-        matched_preview: truncatePreview(matched.message.content),
-        match_type: matched.matchType,
-      };
-    } catch (err) {
-      return {
-        ok: false,
-        emoji: payload.emoji,
-        error: err instanceof Error ? err.message : String(err),
-      };
-    }
   }
 
   async start(): Promise<void> {

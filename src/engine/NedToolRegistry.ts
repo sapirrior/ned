@@ -11,14 +11,9 @@ import {
   createArtifactTool,
   createHistoryTool,
   createMemoryTool,
-  createReactTool,
-  createStatusTool,
   createTaskTool,
   createTimeTool,
   createWorkspaceTool,
-  type ReactPayload,
-  type ReactSender,
-  type StatusController,
 } from "../tools/index.ts";
 import type { WorkspaceService } from "../workspace/index.ts";
 
@@ -32,8 +27,6 @@ export interface NedToolRegistryDependencies {
   readonly taskStore?: TaskStore;
   readonly workspaceService: WorkspaceService;
   readonly getArtifactSender: () => ArtifactSender | undefined;
-  readonly getReactSender: () => ReactSender | undefined;
-  readonly getStatusController?: () => StatusController | undefined;
 }
 
 export function createNedToolRegistry(
@@ -81,30 +74,6 @@ export function createNedToolRegistry(
       },
     }),
   );
-
-  registry.register(
-    createReactTool({
-      onReact: async (payload: ReactPayload) => {
-        const sender = deps.getReactSender();
-        if (!sender) {
-          return {
-            ok: false,
-            emoji: payload.emoji,
-            error: "No active reaction handler for this turn.",
-          };
-        }
-        return await sender(payload);
-      },
-    }),
-  );
-
-  if (deps.getStatusController) {
-    registry.register(
-      createStatusTool({
-        getController: deps.getStatusController,
-      }),
-    );
-  }
 
   return registry;
 }
