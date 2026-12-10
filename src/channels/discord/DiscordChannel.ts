@@ -21,6 +21,7 @@ import type {
 import { logger } from "../../utils/index.ts";
 import { createDiscordAttachmentOpener } from "./DiscordAttachments.ts";
 import {
+  defaultDiscordEmbedColor,
   defaultDiscordMaxFileBytes,
   type DiscordConfig,
   resolveDiscordToken,
@@ -192,7 +193,7 @@ export class DiscordChannel implements ChannelAdapter {
       if (!reply) return;
 
       const embed = reply.card
-        ? renderCard(reply.card, this.config.embed_color)
+        ? renderCard(reply.card, defaultDiscordEmbedColor)
         : undefined;
 
       try {

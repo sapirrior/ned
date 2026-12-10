@@ -12,7 +12,6 @@ export const discordConfigSchema = z
       .trim()
       .min(1, "command_prefix must not be empty")
       .max(8, "command_prefix must be at most 8 characters"),
-    embed_color: z.number().int().min(0).max(0xffffff),
   })
   .strict();
 
@@ -21,15 +20,6 @@ export type DiscordConfig = z.infer<typeof discordConfigSchema>;
 export const defaultDiscordCommandPrefix = "!";
 export const defaultDiscordEmbedColor = 0xff92ac;
 export const defaultDiscordMaxFileBytes = defaultWorkspaceMaxUploadBytes;
-
-function parseOptionalEmbedColor(raw: string | undefined): number | undefined {
-  if (!raw) return undefined;
-  const cleaned = raw.trim().replace(/^#/, "");
-  const parsed = Number.parseInt(cleaned, 16);
-  return Number.isFinite(parsed) && parsed >= 0 && parsed <= 0xffffff
-    ? parsed
-    : undefined;
-}
 
 export function resolveDiscordToken(
   env: Readonly<Record<string, string | undefined>> = Bun.env,
@@ -54,7 +44,5 @@ export function resolveDiscordConfig(
     owner_id: ownerId,
     command_prefix:
       env.NED_COMMAND_PREFIX?.trim() || defaultDiscordCommandPrefix,
-    embed_color:
-      parseOptionalEmbedColor(env.NED_EMBED_COLOR) ?? defaultDiscordEmbedColor,
   });
 }

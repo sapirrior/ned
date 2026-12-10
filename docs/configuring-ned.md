@@ -132,7 +132,6 @@ Discord channel bootstrap variables (persisted under `channels.discord` when `ch
 
 - `NED_MASTER_DISCORD_ID` (required to enable the Discord channel -> `channels.discord.owner_id`)
 - `NED_COMMAND_PREFIX` (-> `channels.discord.command_prefix`, default `"!"`)
-- `NED_EMBED_COLOR` (-> `channels.discord.embed_color`)
 
 **Important:** Once `settings.json` exists, non-secret env vars **do not override** it on restart. To change settings later, either use chat commands (`!model`, `!effort`) or edit `settings.json` directly and restart Ned.
 
@@ -150,8 +149,7 @@ Located at `<NED_HOME>/settings.json` (permissions `0600`):
   "channels": {
     "discord": {
       "owner_id": "123456789012345678",
-      "command_prefix": "!",
-      "embed_color": 16749100
+      "command_prefix": "!"
     }
   },
   "memory_char_limit": 2200,
