@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import type { MessageCreateOptions } from "discord.js";
+import { splitDiscordMessage } from "../../../src/channels/discord/DiscordMarkdown.ts";
 import {
   DiscordMessageSender,
   type DmSendTarget,
   OutboundTurnQueue,
-  splitDiscordMessage,
-} from "../../../src/channels/discord/index.ts";
+} from "../../../src/channels/discord/DiscordMessageSender.ts";
 
 describe("splitDiscordMessage", () => {
   test("never exceeds 2000 chars and never splits surrogate pairs", () => {

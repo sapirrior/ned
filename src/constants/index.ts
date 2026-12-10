@@ -1,8 +1,6 @@
 export {
   canonicalProviderIds,
-  defaultCommandPrefix,
   defaultEffort,
-  defaultEmbedColor,
   defaultFallbackContextTokens,
   defaultMaxTasks,
   defaultMemoryCharLimit,
@@ -19,7 +17,6 @@ export {
   defaultWorkspaceMaxUploadBytes,
   defaultWorkspaceMaxWriteBytes,
   providerEnvKeys,
-  resolveDiscordToken,
   resolveHomeDir,
   validEfforts,
 } from "./Defaults.ts";

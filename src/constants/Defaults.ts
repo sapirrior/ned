@@ -15,8 +15,6 @@ export const validEfforts: readonly AgentReasoningLevel[] = [
 export const defaultSchemaVersion = 1;
 export const defaultModel = "dummy";
 export const defaultEffort: AgentReasoningLevel = "medium";
-export const defaultCommandPrefix = "!";
-export const defaultEmbedColor = 0xff92ac;
 export const defaultMemoryCharLimit = 2200;
 export const defaultUserCharLimit = 1400;
 export const defaultFallbackContextTokens = 128_000;
@@ -36,10 +34,6 @@ export function resolveHomeDir(override?: string): string {
   const fromEnv = Bun.env.NED_HOME_DIR?.trim();
   if (fromEnv) return resolve(fromEnv);
   return resolve(process.cwd(), ".ned");
-}
-
-export function resolveDiscordToken(override?: string): string {
-  return override?.trim() || Bun.env.NED_DISCORD_TOKEN?.trim() || "";
 }
 
 export const defaultProviderBaseUrls: Readonly<Record<string, string>> = {

@@ -1,47 +1,47 @@
 import { chmod, mkdir } from "node:fs/promises";
-import { resolveHomeDir } from "../constants/index.ts";
 import {
-  createDiscordBot,
-  type NedDiscordBot,
-} from "../channels/discord/index.ts";
+  channelDescriptors,
+  ChannelManager,
+  NedChannelHost,
+} from "../channels/index.ts";
+import { resolveHomeDir } from "../constants/index.ts";
 import {
   createNedEngine,
   type NedEngine,
   resolveModelAndAuth,
   TurnCoordinator,
 } from "../engine/index.ts";
-import { logger } from "../utils/index.ts";
 import { createSettingsStore, type SettingsStore } from "../settings/index.ts";
 import {
   createTaskStore,
   TaskManager,
   type TaskStore,
 } from "../tasks/index.ts";
+import { logger } from "../utils/index.ts";
 import { UploadService, WorkspaceService } from "../workspace/index.ts";
 
 export interface ApplicationOptions {
   readonly homeDir?: string;
-  readonly token?: string;
-  readonly masterId?: string;
+  readonly env?: Readonly<Record<string, string | undefined>>;
 }
+
+const initialGreeting = "Hello sir! I am Ned, your personal assistant. 👋";
 
 export class Application {
   private readonly homeDir: string;
-  private readonly token?: string;
-  private readonly masterId?: string;
+  private readonly env: Readonly<Record<string, string | undefined>>;
   private settingsStore: SettingsStore | undefined;
   private taskStore: TaskStore | undefined;
   private taskManager: TaskManager | undefined;
   private engine: NedEngine | undefined;
   private coordinator: TurnCoordinator | undefined;
-  private bot: NedDiscordBot | undefined;
+  private channels: ChannelManager | undefined;
   private shutdownPromise: Promise<void> | undefined;
   private shuttingDown = false;
 
   constructor(options: ApplicationOptions = {}) {
     this.homeDir = resolveHomeDir(options.homeDir);
-    this.token = options.token;
-    this.masterId = options.masterId;
+    this.env = options.env ?? Bun.env;
   }
 
   get isShuttingDown(): boolean {
@@ -52,15 +52,11 @@ export class Application {
     await mkdir(this.homeDir, { recursive: true, mode: 0o700 });
     await chmod(this.homeDir, 0o700).catch(() => {});
 
-    this.settingsStore = await createSettingsStore({ homeDir: this.homeDir });
+    this.settingsStore = await createSettingsStore({
+      homeDir: this.homeDir,
+      env: this.env,
+    });
     const settings = this.settingsStore.getSettings();
-    const discordChannel = settings.channels.discord as
-      { owner_id?: string; command_prefix?: string } | undefined;
-    const ownerId =
-      this.masterId ??
-      discordChannel?.owner_id ??
-      Bun.env.NED_MASTER_ID?.trim() ??
-      "";
 
     const workspaceService = new WorkspaceService({
       homeDir: this.homeDir,
@@ -91,13 +87,28 @@ export class Application {
       maxPendingItems: settings.pending_context_max_items,
       maxPendingChars: settings.pending_context_max_chars,
     });
+
+    const host = new NedChannelHost({
+      coordinator: this.coordinator,
+      uploads: uploadService,
+    });
+
+    const channels = new ChannelManager({
+      descriptors: channelDescriptors,
+      settings: this.settingsStore,
+      env: this.env,
+      host,
+    });
+    this.channels = channels;
+
     this.taskManager = new TaskManager({
       store: this.taskStore,
       coordinator: this.coordinator,
-      getOutput: () => this.bot?.getOwnerDmTurnOutput(),
+      getOutput: () => channels.ownerOutput(),
       pollIntervalMs: settings.task_poll_interval_ms,
       minimumIntervalMinutes: settings.task_minimum_interval_minutes,
     });
+
     let credentialsConfigured = false;
     if (settings.model !== "dummy") {
       try {
@@ -110,7 +121,7 @@ export class Application {
       }
     }
 
-    logger.info("Starting Ned", {
+    logger.info("Ned core initialized", {
       subsystem: "app",
       homeDir: this.homeDir,
       schemaVersion: settings.schema_version,
@@ -119,19 +130,23 @@ export class Application {
       credentialsConfigured,
     });
 
-    this.bot = createDiscordBot({
-      coordinator: this.coordinator,
-      token: this.token,
-      masterId: ownerId,
-      commandPrefix: discordChannel?.command_prefix,
-      uploadService,
-      onReady: () => {
-        if (!this.shuttingDown) {
-          this.taskManager?.start();
-        }
-      },
-    });
-    await this.bot.start();
+    await channels.start();
+
+    const status = this.coordinator.getStatus();
+    if (status.turnCount === 0 && status.historyCount === 0) {
+      await channels
+        .ownerOutput()
+        ?.sendText(initialGreeting)
+        .catch((err) => {
+          logger.error("Failed to send initial greeting", err, {
+            subsystem: "app",
+          });
+        });
+    }
+
+    if (!this.shuttingDown) {
+      this.taskManager.start();
+    }
   }
 
   async stop(reason = "Application shutting down."): Promise<void> {
@@ -158,16 +173,9 @@ export class Application {
         logger.info("Active turn settled", { subsystem: "app" });
       }
 
-      if (this.bot) {
-        await Promise.race([
-          this.bot.stop().catch((err) => {
-            logger.error("Failed to stop Discord bot cleanly", err, {
-              subsystem: "app",
-            });
-          }),
-          Bun.sleep(3000),
-        ]);
-        logger.info("Discord client destroyed", { subsystem: "app" });
+      if (this.channels) {
+        await this.channels.stop();
+        logger.info("Channels stopped", { subsystem: "app" });
       }
 
       if (this.engine) {
@@ -180,6 +188,8 @@ export class Application {
   }
 }
 
-export function createApplication(options?: ApplicationOptions): Application {
+export function createApplication(
+  options: ApplicationOptions = {},
+): Application {
   return new Application(options);
 }

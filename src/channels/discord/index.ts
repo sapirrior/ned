@@ -1,12 +1,10 @@
-export { createDiscordBot, NedDiscordBot } from "./DiscordBot.ts";
-export type { DiscordBotOptions } from "./DiscordBot.ts";
-export { splitDiscordMessage } from "./DiscordMarkdown.ts";
-export {
-  DiscordMessageSender,
-  OutboundTurnQueue,
-} from "./DiscordMessageSender.ts";
-export type {
-  DiscordMessageSenderOptions,
-  DmSendTarget,
-  SentChunkRecord,
-} from "./DiscordMessageSender.ts";
+import type { ChannelDescriptor } from "../ChannelFactory.ts";
+import { type DiscordConfig, resolveDiscordConfig } from "./DiscordConfig.ts";
+
+export type { DiscordConfig };
+
+export const discordChannelDescriptor: ChannelDescriptor<DiscordConfig> = {
+  id: "discord",
+  resolveConfig: (slice, env) => resolveDiscordConfig(slice, env),
+  load: async () => await import("./DiscordChannel.ts"),
+};
