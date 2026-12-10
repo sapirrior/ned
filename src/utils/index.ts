@@ -21,3 +21,11 @@ export {
 } from "./Format.ts";
 export { createLogger, logger, NedLogger, redactSecrets } from "./Logger.ts";
 export type { LogLevel, LogMetadata, LogSubsystem } from "./Logger.ts";
+export {
+  isPathInsideRoot,
+  isSymlinkContained,
+  resolveContainedPath,
+  validateRelativeSubpath,
+  type ContainedPathResult,
+  type ResolveContainedPathOptions,
+} from "./SafePaths.ts";

@@ -10,12 +10,17 @@ import {
   rm,
   unlink,
 } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import {
   defaultWorkspaceMaxReadBytes,
   defaultWorkspaceMaxUploadBytes,
   defaultWorkspaceMaxWriteBytes,
 } from "../constants/index.ts";
+import {
+  isPathInsideRoot,
+  resolveContainedPath as resolveSafeContainedPath,
+  validateRelativeSubpath,
+} from "../utils/index.ts";
 
 export interface WorkspaceServiceOptions {
   readonly homeDir: string;
@@ -63,41 +68,6 @@ export function resolveWorkspaceRoot(homeDir: string): string {
 
 export function resolveUploadsDir(homeDir: string): string {
   return join(resolveWorkspaceRoot(homeDir), "uploads");
-}
-
-function isInsideRoot(realRoot: string, candidate: string): boolean {
-  const rel = relative(realRoot, candidate);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
-}
-
-function validateRelativeInput(rawPath: string, allowEmpty: boolean): string {
-  if (rawPath.includes("\0")) {
-    throw new Error("Path contains NUL byte.");
-  }
-
-  const trimmed = rawPath.trim();
-  if (!trimmed || trimmed === ".") {
-    if (allowEmpty) return "";
-    throw new Error("Path must not be empty.");
-  }
-
-  if (
-    trimmed.startsWith("/") ||
-    trimmed.startsWith("\\") ||
-    /^[A-Za-z]:/.test(trimmed) ||
-    isAbsolute(trimmed)
-  ) {
-    throw new Error("Absolute, drive-letter, and UNC paths are not allowed.");
-  }
-
-  const segments = trimmed.split(/[/\\]+/).filter((s) => s.length > 0);
-  for (const segment of segments) {
-    if (segment === "..") {
-      throw new Error("Path traversal ('..') is not allowed.");
-    }
-  }
-
-  return segments.join("/");
 }
 
 export class WorkspaceService {
@@ -171,57 +141,16 @@ export class WorkspaceService {
     readonly absolutePath: string;
   }> {
     const realRoot = await this.getRealRoot();
-    const normalizedRel = validateRelativeInput(
-      rawPath,
-      options.allowEmpty ?? false,
-    );
-
-    if (!normalizedRel) {
-      return { normalizedRel: "", absolutePath: realRoot };
-    }
-
-    const segments = normalizedRel.split("/");
-    let current = realRoot;
-
-    for (let i = 0; i < segments.length; i++) {
-      const seg = segments[i]!;
-      const next = join(current, seg);
-      if (!isInsideRoot(realRoot, next)) {
-        throw new Error("Resolved path escapes workspace root.");
-      }
-
-      const isFinal = i === segments.length - 1;
-      try {
-        const stats = await lstat(next);
-        if (stats.isSymbolicLink()) {
-          if (isFinal && options.allowFinalSymlink) {
-            return { normalizedRel, absolutePath: next };
-          }
-          const targetReal = await realpath(next);
-          if (!isInsideRoot(realRoot, targetReal)) {
-            throw new Error("Symlink target escapes workspace root.");
-          }
-          current = targetReal;
-        } else {
-          current = next;
-        }
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException)?.code === "ENOENT") {
-          const remaining = segments.slice(i);
-          const candidate = join(current, ...remaining);
-          if (!isInsideRoot(realRoot, candidate)) {
-            throw new Error("Resolved path escapes workspace root.");
-          }
-          return { normalizedRel, absolutePath: candidate };
-        }
-        throw err;
-      }
-    }
-
-    if (!isInsideRoot(realRoot, current)) {
-      throw new Error("Resolved path escapes workspace root.");
-    }
-    return { normalizedRel, absolutePath: current };
+    const resolved = await resolveSafeContainedPath(this.rootDir, rawPath, {
+      realRoot,
+      allowEmpty: options.allowEmpty ?? false,
+      allowFinalSymlink: options.allowFinalSymlink ?? false,
+      allowMissing: true,
+    });
+    return {
+      normalizedRel: resolved.normalizedRel,
+      absolutePath: resolved.absolutePath,
+    };
   }
 
   async list(rawPath = ""): Promise<WorkspaceListResult> {
@@ -257,7 +186,7 @@ export class WorkspaceService {
         let safeSymlink = false;
         try {
           const resolved = await realpath(childAbs);
-          safeSymlink = isInsideRoot(realRoot, resolved);
+          safeSymlink = isPathInsideRoot(realRoot, resolved);
         } catch {
           safeSymlink = false;
         }
@@ -294,7 +223,7 @@ export class WorkspaceService {
     if (stats.isSymbolicLink()) {
       const realRoot = await this.getRealRoot();
       const targetReal = await realpath(absolutePath);
-      if (!isInsideRoot(realRoot, targetReal)) {
+      if (!isPathInsideRoot(realRoot, targetReal)) {
         throw new Error("Symlink target escapes workspace root.");
       }
     }
@@ -341,7 +270,7 @@ export class WorkspaceService {
     if (stats.isSymbolicLink()) {
       const realRoot = await this.getRealRoot();
       const targetReal = await realpath(absolutePath);
-      if (!isInsideRoot(realRoot, targetReal)) {
+      if (!isPathInsideRoot(realRoot, targetReal)) {
         throw new Error("Symlink target escapes workspace root.");
       }
     }
@@ -379,7 +308,7 @@ export class WorkspaceService {
       );
     }
 
-    const normalizedForLock = validateRelativeInput(rawPath, false);
+    const normalizedForLock = validateRelativeSubpath(rawPath, false);
     return await this.withPathLock(normalizedForLock, async () => {
       const realRoot = await this.getRealRoot();
       const { normalizedRel, absolutePath } =
@@ -388,12 +317,12 @@ export class WorkspaceService {
       const parentDir = dirname(absolutePath);
       await mkdir(parentDir, { recursive: true, mode: 0o700 });
       const realParent = await realpath(parentDir);
-      if (!isInsideRoot(realRoot, realParent)) {
+      if (!isPathInsideRoot(realRoot, realParent)) {
         throw new Error("Parent directory escapes workspace root.");
       }
 
       const finalTarget = join(realParent, normalizedRel.split("/").pop()!);
-      if (!isInsideRoot(realRoot, finalTarget)) {
+      if (!isPathInsideRoot(realRoot, finalTarget)) {
         throw new Error("Target path escapes workspace root.");
       }
 
@@ -420,7 +349,7 @@ export class WorkspaceService {
       throw new Error("edit requires non-empty old_text.");
     }
 
-    const normalizedForLock = validateRelativeInput(rawPath, false);
+    const normalizedForLock = validateRelativeSubpath(rawPath, false);
     return await this.withPathLock(normalizedForLock, async () => {
       const { normalizedRel, absolutePath } =
         await this.resolveContainedPath(normalizedForLock);
@@ -463,14 +392,14 @@ export class WorkspaceService {
   }
 
   async mkdir(rawPath: string): Promise<{ readonly path: string }> {
-    const normalizedForLock = validateRelativeInput(rawPath, false);
+    const normalizedForLock = validateRelativeSubpath(rawPath, false);
     return await this.withPathLock(normalizedForLock, async () => {
       const realRoot = await this.getRealRoot();
       const { normalizedRel, absolutePath } =
         await this.resolveContainedPath(normalizedForLock);
       await mkdir(absolutePath, { recursive: true, mode: 0o700 });
       const realCreated = await realpath(absolutePath);
-      if (!isInsideRoot(realRoot, realCreated)) {
+      if (!isPathInsideRoot(realRoot, realCreated)) {
         throw new Error("Created directory escapes workspace root.");
       }
       return { path: normalizedRel };
@@ -481,7 +410,7 @@ export class WorkspaceService {
     rawPath: string,
     recursive = false,
   ): Promise<{ readonly path: string }> {
-    const normalizedForLock = validateRelativeInput(rawPath, false);
+    const normalizedForLock = validateRelativeSubpath(rawPath, false);
     return await this.withPathLock(normalizedForLock, async () => {
       const { normalizedRel, absolutePath } = await this.resolveContainedPath(
         normalizedForLock,
