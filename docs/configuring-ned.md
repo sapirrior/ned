@@ -14,7 +14,7 @@ This guide explains how to set up **Ned** on your own machine, VPS, or cloud hos
    ```
 2. **A Discord Bot Token** (`NED_DISCORD_TOKEN`) from the [Discord Developer Portal](https://discord.com/developers/applications).
    - Enable **Direct Messages** for your bot. (Ned does **not** need privileged Guild, Presence, or Message Content intents for DMs.)
-3. **Your Discord User ID** (`NED_MASTER_ID`) — turn on _Developer Mode_ in Discord settings, right-click your profile, and click **Copy User ID**.
+3. **Your Discord User ID** (`NED_MASTER_DISCORD_ID`) — turn on _Developer Mode_ in Discord settings, right-click your profile, and click **Copy User ID**.
 4. **At least one AI Provider API Key** (for the model you plan to use), such as:
    - `OPENAI_API_KEY`
    - `ANTHROPIC_API_KEY`
@@ -39,7 +39,7 @@ Set your required environment variables (in your shell, `.env`, or process manag
 
 ```bash
 export NED_DISCORD_TOKEN="your-discord-bot-token"
-export NED_MASTER_ID="123456789012345678"
+export NED_MASTER_DISCORD_ID="123456789012345678"
 export GEMINI_API_KEY="your-api-key"          # or OPENAI_API_KEY, ANTHROPIC_API_KEY, etc.
 export NED_MODEL="google/gemini-2.5-flash"    # optional on first boot (defaults to "dummy")
 ```
@@ -71,7 +71,7 @@ On a Linux VPS, `systemd` keeps Ned running in the background and restarts it au
    NED_HOME_DIR=/var/lib/ned
    GEMINI_API_KEY=your-api-key
    # Only needed on first boot until settings.json is created:
-   NED_MASTER_ID=123456789012345678
+   NED_MASTER_DISCORD_ID=123456789012345678
    NED_MODEL=google/gemini-2.5-flash
    ```
 2. Create `/etc/systemd/system/ned.service`:
@@ -130,7 +130,7 @@ On your very first boot, if `<NED_HOME>/settings.json` doesn't exist, Ned reads 
 
 Discord channel bootstrap variables (persisted under `channels.discord` when `channels.discord` is not yet in `settings.json`):
 
-- `NED_MASTER_ID` (required to enable the Discord channel -> `channels.discord.owner_id`)
+- `NED_MASTER_DISCORD_ID` (required to enable the Discord channel -> `channels.discord.owner_id`)
 - `NED_COMMAND_PREFIX` (-> `channels.discord.command_prefix`, default `"!"`)
 - `NED_EMBED_COLOR` (-> `channels.discord.embed_color`)
 

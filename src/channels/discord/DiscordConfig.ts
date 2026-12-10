@@ -45,7 +45,7 @@ export function resolveDiscordConfig(
     return discordConfigSchema.parse(slice);
   }
 
-  const ownerId = env.NED_MASTER_ID?.trim() || "";
+  const ownerId = env.NED_MASTER_DISCORD_ID?.trim() || "";
   if (!ownerId) {
     return undefined;
   }

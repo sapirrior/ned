@@ -163,7 +163,7 @@ describe("Auto-compaction & Compactor workflow", () => {
     const settingsStore = await createSettingsStore({
       homeDir: tempDir,
       env: {
-        NED_MASTER_ID: "123456789012345678",
+        NED_MASTER_DISCORD_ID: "123456789012345678",
         NED_MODEL: testModel,
         COMPATIBLE_API_KEY: "sk-test",
         COMPATIBLE_BASE_URL: `http://127.0.0.1:${server.port}/v1`,
@@ -263,7 +263,7 @@ describe("Auto-compaction & Compactor workflow", () => {
     const settingsStore = await createSettingsStore({
       homeDir: tempDir,
       env: {
-        NED_MASTER_ID: "123456789012345678",
+        NED_MASTER_DISCORD_ID: "123456789012345678",
         NED_MODEL: testModel,
         COMPATIBLE_API_KEY: "sk-test",
       },
@@ -314,7 +314,7 @@ describe("Auto-compaction & Compactor workflow", () => {
     const settingsStore = await createSettingsStore({
       homeDir: tempDir,
       env: {
-        NED_MASTER_ID: "123456789012345678",
+        NED_MASTER_DISCORD_ID: "123456789012345678",
         NED_MODEL: testModel,
         COMPATIBLE_API_KEY: "sk-test",
       },

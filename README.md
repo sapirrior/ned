@@ -78,7 +78,7 @@ cd ned
 bun install --frozen-lockfile
 
 export NED_DISCORD_TOKEN="your-discord-bot-token"
-export NED_MASTER_ID="your-discord-user-id"
+export NED_MASTER_DISCORD_ID="your-discord-user-id"
 export GEMINI_API_KEY="your-api-key"       # or OPENAI_API_KEY, ANTHROPIC_API_KEY, etc.
 export NED_MODEL="google/gemini-2.5-flash" # optional on first boot
 
