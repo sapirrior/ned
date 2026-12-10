@@ -123,6 +123,7 @@ Secrets are **never** written into `settings.json`, `history.db`, `tasks.json`, 
 On your very first boot, if `<NED_HOME>/settings.json` doesn't exist, Ned reads these env vars to generate `settings.json`:
 
 - `NED_MODEL` (-> `model`, default `"dummy"`)
+- `NED_MEDIA_MODEL` (-> `media_model`, default `"dummy_multimodel"`)
 - `NED_EFFORT` (-> `effort`, default `"medium"`)
 - `NED_MEMORY_CHAR_LIMIT` (-> `memory_char_limit`, default `2200`)
 - `NED_USER_CHAR_LIMIT` (-> `user_char_limit`, default `1400`)
@@ -133,7 +134,7 @@ Discord channel bootstrap variables (persisted under `channels.discord` when `ch
 - `NED_MASTER_DISCORD_ID` (required to enable the Discord channel -> `channels.discord.owner_id`)
 - `NED_COMMAND_PREFIX` (-> `channels.discord.command_prefix`, default `"!"`)
 
-**Important:** Once `settings.json` exists, non-secret env vars **do not override** it on restart. To change settings later, either use chat commands (`!model`, `!effort`) or edit `settings.json` directly and restart Ned.
+**Important:** Once `settings.json` exists, non-secret env vars **do not override** it on restart. To change settings later, either use chat commands (`!model`, `!mediamodel`, `!effort`) or edit `settings.json` directly and restart Ned.
 
 ---
 
@@ -145,6 +146,7 @@ Located at `<NED_HOME>/settings.json` (permissions `0600`):
 {
   "schema_version": 1,
   "model": "google/gemini-2.5-flash",
+  "media_model": "dummy_multimodel",
   "effort": "medium",
   "channels": {
     "discord": {
