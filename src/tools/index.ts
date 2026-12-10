@@ -9,6 +9,22 @@ export type {
 } from "./ArtifactTool.ts";
 export { createHistoryTool, historyToolInputSchema } from "./HistoryTool.ts";
 export type { HistoryToolInput, HistoryToolOutput } from "./HistoryTool.ts";
+export {
+  createSkillTool,
+  ensureUserSkillsDir,
+  resolveBuiltInSkillsDir,
+  resolveUserSkillsDir,
+  skillToolInputSchema,
+} from "./SkillTool.ts";
+export type {
+  SkillFileEntry,
+  SkillSearchMatch,
+  SkillSource,
+  SkillSummary,
+  SkillToolInput,
+  SkillToolOptions,
+  SkillToolOutput,
+} from "./SkillTool.ts";
 export { createMediaTool, mediaToolInputSchema } from "./MediaTool.ts";
 export type {
   MediaToolInput,
