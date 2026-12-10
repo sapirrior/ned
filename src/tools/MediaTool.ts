@@ -296,6 +296,7 @@ export function createMediaTool(
             baseUrl: provider.baseUrl,
             system,
             messages: [message],
+            reasoning: "provider-default",
             maxRetries: 0,
             ...(context.abortSignal
               ? { abortSignal: context.abortSignal }
