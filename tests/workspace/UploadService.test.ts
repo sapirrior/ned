@@ -38,21 +38,18 @@ describe("sanitizeUploadFilename", () => {
 describe("UploadService", () => {
   test("ingests valid attachments into workspace/uploads with unique names and formats XML", async () => {
     const ws = new WorkspaceService({ homeDir: tempHome });
-    const uploads = new UploadService({
-      workspace: ws,
-      fetchFn: (async () =>
-        new Response("hello attachment", {
-          status: 200,
-          headers: { "content-length": "16" },
-        })) as unknown as typeof fetch,
-    });
+    const uploads = new UploadService({ workspace: ws });
 
-    const result = await uploads.ingestAttachments([
+    const result = await uploads.ingest([
       {
         name: "../../notes.txt",
-        url: "https://cdn.discordapp.com/attachments/1/2/notes.txt",
-        contentType: "text/plain",
-        size: 16,
+        mimeType: "text/plain",
+        sizeBytes: 16,
+        open: async () =>
+          new Response("hello attachment", {
+            status: 200,
+            headers: { "content-length": "16" },
+          }),
       },
     ]);
 
@@ -66,60 +63,49 @@ describe("UploadService", () => {
     expect(fileText).toBe("hello attachment");
 
     const xml = formatOwnerMessageWithUploads({
-      messageId: "msg-1",
+      messageRef: "msg-1",
       text: "",
       saved: result.saved,
       failed: result.failed,
     });
+    expect(xml).toContain('message_ref="msg-1"');
     expect(xml).toContain('path="uploads/notes-');
     expect(xml).toContain("without accompanying text");
   });
 
-  test("rejects non-HTTPS, disallowed hosts, redirects to evil hosts, and oversized streams", async () => {
+  test("rejects declared oversize, content-length oversize, and streamed overflows", async () => {
     const ws = new WorkspaceService({ homeDir: tempHome });
     const uploads = new UploadService({
       workspace: ws,
       maxUploadBytes: 10,
-      fetchFn: (async (input: string | URL | Request) => {
-        const url = String(input);
-        if (url.includes("redirect-evil")) {
-          return new Response(null, {
-            status: 302,
-            headers: { location: "https://evil.example.com/payload" },
-          });
-        }
-        return new Response("0123456789abcdef", { status: 200 });
-      }) as unknown as typeof fetch,
     });
 
-    const result = await uploads.ingestAttachments([
+    const result = await uploads.ingest([
       {
-        name: "http.txt",
-        url: "http://cdn.discordapp.com/a.txt",
-        size: 5,
+        name: "declared-big.txt",
+        sizeBytes: 25,
+        open: async () => new Response("unused", { status: 200 }),
       },
       {
-        name: "ssrf.txt",
-        url: "https://169.254.169.254/latest/meta-data",
-        size: 5,
-      },
-      {
-        name: "redir.txt",
-        url: "https://cdn.discordapp.com/redirect-evil",
-        size: 5,
+        name: "header-big.txt",
+        sizeBytes: 5,
+        open: async () =>
+          new Response("small", {
+            status: 200,
+            headers: { "content-length": "50" },
+          }),
       },
       {
         name: "big-stream.txt",
-        url: "https://cdn.discordapp.com/big.txt",
-        size: 5, // spoofed declared size, actual stream is 16 > 10
+        sizeBytes: 5, // spoofed declared size, actual stream is 16 > 10
+        open: async () => new Response("0123456789abcdef", { status: 200 }),
       },
     ]);
 
     expect(result.saved).toEqual([]);
-    expect(result.failed).toHaveLength(4);
-    expect(result.failed[0]!.reason).toContain("HTTPS");
-    expect(result.failed[1]!.reason).toContain("Disallowed");
-    expect(result.failed[2]!.reason).toContain("Disallowed");
-    expect(result.failed[3]!.reason).toContain("exceeded limit");
+    expect(result.failed).toHaveLength(3);
+    expect(result.failed[0]!.reason).toContain("exceeds size limit");
+    expect(result.failed[1]!.reason).toContain("content-length exceeds limit");
+    expect(result.failed[2]!.reason).toContain("exceeded limit");
   });
 });

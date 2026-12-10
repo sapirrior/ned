@@ -1,44 +1,17 @@
-import { lstat, readdir, readFile, realpath } from "node:fs/promises";
+import { lstat, mkdir, readdir, realpath, rm, stat } from "node:fs/promises";
 import { isAbsolute, join, relative } from "node:path";
-import { defaultCommandPrefix, defaultEmbedColor } from "../constants/index.ts";
+import type {
+  ChannelLimits,
+  CommandReply,
+  OutboundFile,
+  ParsedCommand,
+  ReplyCard,
+  ReplyCardField,
+} from "../contracts/index.ts";
 import type { TurnDispatcher } from "../engine/index.ts";
 import { isValidEffort } from "../settings/index.ts";
 import { readAllMemories, resolveMemoryFilePath } from "../tools/index.ts";
 import { formatBytes, formatDuration, formatNumber } from "../utils/index.ts";
-
-export interface CommandAttachment {
-  readonly filename: string;
-  readonly buffer: Buffer;
-}
-
-export interface CommandEmbedField {
-  readonly name: string;
-  readonly value: string;
-  readonly inline?: boolean;
-}
-
-export interface CommandEmbed {
-  readonly title: string;
-  readonly description?: string;
-  readonly color: number;
-  readonly fields: readonly CommandEmbedField[];
-  readonly footer?: string;
-}
-
-export interface CommandResult {
-  readonly handled: boolean;
-  readonly ignored: boolean;
-  readonly reply: string;
-  readonly embed?: CommandEmbed;
-  readonly attachment?: CommandAttachment;
-}
-
-export function isCommandMessage(
-  content: string,
-  prefix: string = defaultCommandPrefix,
-): boolean {
-  return content.trimStart().startsWith(prefix);
-}
 
 function buildProgressBar(ratio: number, width = 12): string {
   const clamped = Math.max(0, Math.min(1, ratio));
@@ -46,35 +19,33 @@ function buildProgressBar(ratio: number, width = 12): string {
   return `${"█".repeat(filled)}${"░".repeat(width - filled)}`;
 }
 
-const maxEmbedDescriptionChars = 4000;
+const maxCardDescriptionChars = 4000;
+const archivePreFlightMultiplier = 4;
 
-function embedReply(
+function cardReply(
   title: string,
   description: string,
   options: {
-    fields?: readonly CommandEmbedField[];
+    fields?: readonly ReplyCardField[];
     footer?: string;
-    reply?: string;
-    attachment?: CommandAttachment;
+    text?: string;
+    file?: OutboundFile & { readonly deleteAfterSend?: boolean };
   } = {},
-): CommandResult {
-  const embedDescription =
-    description.length > maxEmbedDescriptionChars
-      ? `${description.slice(0, maxEmbedDescriptionChars - 3)}...`
+): CommandReply {
+  const cardDescription =
+    description.length > maxCardDescriptionChars
+      ? `${description.slice(0, maxCardDescriptionChars - 3)}...`
       : description;
 
   return {
-    handled: true,
-    ignored: false,
-    reply: options.reply ?? description,
-    embed: {
+    text: options.text ?? description,
+    card: {
       title,
-      description: embedDescription,
-      color: defaultEmbedColor,
+      description: cardDescription,
       fields: options.fields ?? [],
       ...(options.footer ? { footer: options.footer } : {}),
     },
-    ...(options.attachment ? { attachment: options.attachment } : {}),
+    ...(options.file ? { file: options.file } : {}),
   };
 }
 
@@ -83,16 +54,25 @@ function isInsideDir(root: string, candidate: string): boolean {
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 
-async function collectHomeFiles(
-  rootDir: string,
-): Promise<Record<string, Uint8Array>> {
+interface HomeFileEntry {
+  readonly relPath: string;
+  readonly absPath: string;
+  readonly size: number;
+}
+
+async function collectHomeFileEntries(rootDir: string): Promise<{
+  readonly entries: readonly HomeFileEntry[];
+  readonly rawTotalBytes: number;
+}> {
   const realRoot = await realpath(rootDir);
-  const files: Record<string, Uint8Array> = {};
+  const entries: HomeFileEntry[] = [];
+  let rawTotalBytes = 0;
 
   async function walk(currentDir: string, relPrefix: string): Promise<void> {
     const dirents = await readdir(currentDir, { withFileTypes: true });
     for (const dirent of dirents) {
       if (dirent.name.includes(".tmp-")) continue;
+      if (!relPrefix && dirent.name === "tmp") continue;
 
       const absPath = join(currentDir, dirent.name);
       const relPath = relPrefix ? `${relPrefix}/${dirent.name}` : dirent.name;
@@ -110,56 +90,49 @@ async function collectHomeFiles(
       if (stats.isDirectory()) {
         await walk(absPath, relPath);
       } else if (stats.isFile()) {
-        files[relPath] = await readFile(absPath);
+        entries.push({ relPath, absPath, size: stats.size });
+        rawTotalBytes += stats.size;
       }
     }
   }
 
   await walk(realRoot, "");
-  return files;
+  return { entries, rawTotalBytes };
 }
 
-export async function handleCommand(
-  rawContent: string,
+export async function runCommand(
+  command: ParsedCommand,
   engine: TurnDispatcher,
-  prefix: string = defaultCommandPrefix,
-): Promise<CommandResult> {
-  const trimmed = rawContent.trim();
-  if (!trimmed.startsWith(prefix)) {
-    return { handled: false, ignored: false, reply: "" };
-  }
+  limits: ChannelLimits,
+  prefix = "!",
+): Promise<CommandReply | undefined> {
+  const name = command.name.trim().toLowerCase();
+  const arg = command.arg.trim();
 
-  const body = trimmed.slice(prefix.length).trim();
-  if (!body) {
+  if (!name) {
     return engine.isBusy
-      ? { handled: true, ignored: true, reply: "" }
-      : embedReply("Unknown Command", "No command specified.");
+      ? undefined
+      : cardReply("Unknown Command", "No command specified.");
   }
-
-  const firstSpace = body.search(/\s/);
-  const name = (
-    firstSpace === -1 ? body : body.slice(0, firstSpace)
-  ).toLowerCase();
-  const arg = firstSpace === -1 ? "" : body.slice(firstSpace + 1).trim();
 
   if (engine.isBusy && name !== "stop") {
-    return { handled: true, ignored: true, reply: "" };
+    return undefined;
   }
 
   if (name === "stop") {
     if (!engine.isBusy) {
-      return embedReply("Stop", "No active response is running.");
+      return cardReply("Stop", "No active response is running.");
     }
     engine.abort("Stopped by user.");
-    return embedReply("Stop", "Stopping active response.");
+    return cardReply("Stop", "Stopping active response.");
   }
 
   if (name === "clear") {
     try {
       await engine.resetChat();
-      return embedReply("Transcript Cleared", "Transcript cleared.");
+      return cardReply("Transcript Cleared", "Transcript cleared.");
     } catch (err) {
-      return embedReply(
+      return cardReply(
         "Clear Failed",
         err instanceof Error ? err.message : String(err),
       );
@@ -172,34 +145,34 @@ export async function handleCommand(
       const memories = await readAllMemories(homeDir);
       const soul = memories.soul;
       if (!soul.trim()) {
-        return embedReply("SOUL.md", "(SOUL.md is empty)");
+        return cardReply("SOUL.md", "(SOUL.md is empty)");
       }
       const footer =
-        soul.length > maxEmbedDescriptionChars
-          ? `Showing ${formatNumber(maxEmbedDescriptionChars - 3)} / ${formatNumber(soul.length)} chars`
+        soul.length > maxCardDescriptionChars
+          ? `Showing ${formatNumber(maxCardDescriptionChars - 3)} / ${formatNumber(soul.length)} chars`
           : `${formatNumber(soul.length)} chars`;
-      return embedReply("SOUL.md", soul, { footer });
+      return cardReply("SOUL.md", soul, { footer });
     }
 
     const soulPath = resolveMemoryFilePath(homeDir, "soul");
     await Bun.write(soulPath, arg);
-    return embedReply(
+    return cardReply(
       "SOUL.md Updated",
       `Updated \`SOUL.md\` (${formatNumber(arg.length)} chars).`,
-      { reply: `Updated SOUL.md (${arg.length} chars).` },
+      { text: `Updated SOUL.md (${arg.length} chars).` },
     );
   }
 
   if (name === "model") {
     if (!arg) {
-      return embedReply("Model", `Current model: \`${engine.model}\``);
+      return cardReply("Model", `Current model: \`${engine.model}\``);
     }
 
     try {
       const updated = await engine.setModel(arg);
-      return embedReply("Model Updated", `Model set to \`${updated.model}\`.`);
+      return cardReply("Model Updated", `Model set to \`${updated.model}\`.`);
     } catch (err) {
-      return embedReply(
+      return cardReply(
         "Model Error",
         err instanceof Error ? err.message : String(err),
       );
@@ -208,23 +181,22 @@ export async function handleCommand(
 
   if (name === "effort") {
     if (!arg) {
-      return embedReply("Effort", `Current effort: \`${engine.effort}\``);
+      return cardReply("Effort", `Current effort: \`${engine.effort}\``);
     }
 
     const normalized = arg.toLowerCase();
     if (!isValidEffort(normalized)) {
-      return embedReply(
+      return cardReply(
         "Invalid Effort",
         "Valid values: `provider-default`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`.",
         {
-          reply:
-            "Invalid effort. Valid values: `provider-default`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`.",
+          text: "Invalid effort. Valid values: `provider-default`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`.",
         },
       );
     }
 
     await engine.setEffort(normalized);
-    return embedReply("Effort Updated", `Effort set to \`${normalized}\`.`);
+    return cardReply("Effort Updated", `Effort set to \`${normalized}\`.`);
   }
 
   if (name === "context") {
@@ -248,9 +220,8 @@ export async function handleCommand(
     const tokensValue = `**${formatNumber(info.usage.totalTokens)}** total\n${formatNumber(info.usage.promptTokens)} in • ${formatNumber(info.usage.completionTokens)} out${reasoning}`;
     const memoriesValue = `SOUL: ${formatNumber(info.soulChars)}\nUSER: ${formatNumber(info.userChars)}/${formatNumber(info.userLimit)}\nMEMORY: ${formatNumber(info.memoryChars)}/${formatNumber(info.memoryLimit)}`;
 
-    const embed: CommandEmbed = {
+    const card: ReplyCard = {
       title: "Context",
-      color: defaultEmbedColor,
       description: `\`${info.model}\`\n${windowSummary}`,
       fields: [
         { name: "Active Thread", value: threadValue, inline: true },
@@ -266,14 +237,12 @@ export async function handleCommand(
       `Active Thread: ${threadValue.replace("\n", " | ")}`,
       `Thread Tokens: ${tokensValue.replace("\n", " | ")}`,
       `Memories (chars): ${memoriesValue.replaceAll("\n", " | ")}`,
-      embed.footer ?? "",
+      card.footer ?? "",
     ].filter(Boolean);
 
     return {
-      handled: true,
-      ignored: false,
-      reply: replyLines.join("\n"),
-      embed,
+      text: replyLines.join("\n"),
+      card,
     };
   }
 
@@ -309,9 +278,8 @@ export async function handleCommand(
       );
     }
 
-    const embed: CommandEmbed = {
+    const card: ReplyCard = {
       title: "System & Settings Info",
-      color: defaultEmbedColor,
       fields: [
         { name: "System", value: runtimeValue, inline: false },
         { name: "Home & Storage", value: homeValue, inline: false },
@@ -323,17 +291,15 @@ export async function handleCommand(
     };
 
     return {
-      handled: true,
-      ignored: false,
-      reply: [runtimeValue, homeValue, settingsLines.join("\n")].join("\n\n"),
-      embed,
+      text: [runtimeValue, homeValue, settingsLines.join("\n")].join("\n\n"),
+      card,
     };
   }
 
   if (name === "tasks") {
     const { tasks, maxTasks } = engine.getTasksInfo();
     if (tasks.length === 0) {
-      return embedReply("Scheduled Tasks", "No scheduled tasks.", {
+      return cardReply("Scheduled Tasks", "No scheduled tasks.", {
         footer: `0 / ${formatNumber(maxTasks)} tasks`,
       });
     }
@@ -343,7 +309,7 @@ export async function handleCommand(
     );
     const maxDisplayed = 10;
     const shown = sorted.slice(0, maxDisplayed);
-    const fields: CommandEmbedField[] = shown.map((task) => {
+    const fields: ReplyCardField[] = shown.map((task) => {
       const prompt =
         task.prompt.length > 160
           ? `${task.prompt.slice(0, 157)}...`
@@ -362,17 +328,14 @@ export async function handleCommand(
         : `${formatNumber(sorted.length)} / ${formatNumber(maxTasks)} tasks`;
 
     return {
-      handled: true,
-      ignored: false,
-      reply: sorted
+      text: sorted
         .map(
           (t) =>
             `${t.id} (${t.once ? "once" : "recurring"}) @ ${t.time_utc}: ${t.prompt}`,
         )
         .join("\n"),
-      embed: {
+      card: {
         title: "Scheduled Tasks",
-        color: defaultEmbedColor,
         fields,
         footer,
       },
@@ -382,52 +345,85 @@ export async function handleCommand(
   if (name === "archive") {
     try {
       const info = await engine.getContextInfo();
-      const files = await collectHomeFiles(info.homeDir);
-      const fileCount = Object.keys(files).length;
-      if (fileCount === 0) {
-        return embedReply(
+      const { entries, rawTotalBytes } = await collectHomeFileEntries(
+        info.homeDir,
+      );
+      if (entries.length === 0) {
+        return cardReply(
           "Archive",
           "Ned home directory is empty; nothing to archive.",
         );
       }
 
-      const archive = new Bun.Archive(files, { compress: "gzip" });
-      const archiveBytes = await archive.bytes();
-      if (archiveBytes.byteLength > info.maxArchiveBytes) {
-        return embedReply(
+      const capBytes = Math.min(info.maxArchiveBytes, limits.maxFileBytes);
+      if (rawTotalBytes > capBytes * archivePreFlightMultiplier) {
+        return cardReply(
           "Archive Too Large",
-          `Archive is too large to send via Discord (${formatBytes(archiveBytes.byteLength)} > ${formatBytes(info.maxArchiveBytes)} limit).`,
+          `Home contents are too large to archive (${formatBytes(rawTotalBytes)} raw > ${formatBytes(capBytes)} compressed limit).`,
         );
       }
+
+      const tmpDir = join(info.homeDir, "tmp");
+      await mkdir(tmpDir, { recursive: true, mode: 0o700 });
 
       const stamp = new Date()
         .toISOString()
         .replace(/[:.]/g, "-")
         .replace(/Z$/, "Z");
       const filename = `ned-home-${stamp}.tar.gz`;
+      const tempPath = join(
+        tmpDir,
+        `ned-home-${stamp}-${crypto.randomUUID()}.tar.gz`,
+      );
 
-      return embedReply("Backup Archive", `Ready: \`${filename}\``, {
-        fields: [
-          { name: "Files", value: formatNumber(fileCount), inline: true },
-          {
-            name: "Size",
-            value: formatBytes(archiveBytes.byteLength),
-            inline: true,
+      const fileMap: Record<string, Blob> = {};
+      for (const entry of entries) {
+        fileMap[entry.relPath] = Bun.file(entry.absPath);
+      }
+
+      try {
+        await Bun.Archive.write(tempPath, fileMap, { compress: "gzip" });
+        const archiveStat = await stat(tempPath);
+        if (archiveStat.size > capBytes) {
+          await rm(tempPath, { force: true }).catch(() => {});
+          return cardReply(
+            "Archive Too Large",
+            `Archive is too large to send (${formatBytes(archiveStat.size)} > ${formatBytes(capBytes)} limit).`,
+          );
+        }
+
+        return cardReply("Backup Archive", `Ready: \`${filename}\``, {
+          fields: [
+            {
+              name: "Files",
+              value: formatNumber(entries.length),
+              inline: true,
+            },
+            {
+              name: "Size",
+              value: formatBytes(archiveStat.size),
+              inline: true,
+            },
+          ],
+          text: `Backup archive ready: \`${filename}\` (${entries.length} files, ${formatBytes(archiveStat.size)}).`,
+          file: {
+            filePath: tempPath,
+            filename,
+            bytes: archiveStat.size,
+            deleteAfterSend: true,
           },
-        ],
-        reply: `Backup archive ready: \`${filename}\` (${fileCount} files, ${formatBytes(archiveBytes.byteLength)}).`,
-        attachment: {
-          filename,
-          buffer: Buffer.from(archiveBytes),
-        },
-      });
+        });
+      } catch (err) {
+        await rm(tempPath, { force: true }).catch(() => {});
+        throw err;
+      }
     } catch (err) {
-      return embedReply(
+      return cardReply(
         "Archive Failed",
         `Failed to create archive: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
   }
 
-  return embedReply("Unknown Command", `Unknown command: \`${prefix}${name}\``);
+  return cardReply("Unknown Command", `Unknown command: \`${prefix}${name}\``);
 }

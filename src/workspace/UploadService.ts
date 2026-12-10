@@ -1,16 +1,9 @@
 import { chmod, rename, rm } from "node:fs/promises";
 import { extname } from "node:path";
 import { defaultWorkspaceMaxUploadBytes } from "../constants/index.ts";
+import type { InboundAttachment } from "../contracts/index.ts";
 import { escapeXmlText } from "../prompts/index.ts";
 import type { WorkspaceService } from "./WorkspaceService.ts";
-
-export interface IncomingAttachment {
-  readonly id?: string;
-  readonly name: string;
-  readonly url: string;
-  readonly contentType?: string | null;
-  readonly size: number;
-}
 
 export interface SavedUploadRecord {
   readonly path: string;
@@ -34,14 +27,7 @@ export interface UploadServiceOptions {
   readonly maxUploadBytes?: number;
   readonly maxAttachmentsPerMessage?: number;
   readonly fetchTimeoutMs?: number;
-  readonly allowedHosts?: ReadonlySet<string>;
-  readonly fetchFn?: typeof fetch;
 }
-
-const defaultAllowedDiscordHosts = new Set([
-  "cdn.discordapp.com",
-  "media.discordapp.net",
-]);
 
 export function sanitizeUploadFilename(rawName: string): {
   readonly stem: string;
@@ -76,33 +62,11 @@ export function sanitizeUploadFilename(rawName: string): {
   return { stem: cleanedStem, ext: safeExt };
 }
 
-export function validateDiscordAttachmentUrl(
-  rawUrl: string,
-  allowedHosts: ReadonlySet<string> = defaultAllowedDiscordHosts,
-): URL {
-  let parsed: URL;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    throw new Error("Invalid attachment URL.");
-  }
-
-  if (parsed.protocol !== "https:") {
-    throw new Error("Attachment URL must use HTTPS.");
-  }
-  if (!allowedHosts.has(parsed.hostname.toLowerCase())) {
-    throw new Error(`Disallowed attachment host: ${parsed.hostname}`);
-  }
-  return parsed;
-}
-
 export class UploadService {
   private readonly workspace: WorkspaceService;
   private readonly maxUploadBytes: number;
   private readonly maxAttachmentsPerMessage: number;
   private readonly fetchTimeoutMs: number;
-  private readonly allowedHosts: ReadonlySet<string>;
-  private readonly fetchFn: typeof fetch;
 
   constructor(options: UploadServiceOptions) {
     this.workspace = options.workspace;
@@ -110,12 +74,10 @@ export class UploadService {
       options.maxUploadBytes ?? defaultWorkspaceMaxUploadBytes;
     this.maxAttachmentsPerMessage = options.maxAttachmentsPerMessage ?? 10;
     this.fetchTimeoutMs = options.fetchTimeoutMs ?? 15_000;
-    this.allowedHosts = options.allowedHosts ?? defaultAllowedDiscordHosts;
-    this.fetchFn = options.fetchFn ?? fetch;
   }
 
-  async ingestAttachments(
-    attachments: readonly IncomingAttachment[],
+  async ingest(
+    attachments: readonly InboundAttachment[],
   ): Promise<UploadIngestionResult> {
     await this.workspace.ensureInitialized();
 
@@ -148,15 +110,17 @@ export class UploadService {
   }
 
   private async downloadSingleAttachment(
-    attachment: IncomingAttachment,
+    attachment: InboundAttachment,
   ): Promise<SavedUploadRecord> {
-    if (attachment.size > this.maxUploadBytes) {
+    if (attachment.sizeBytes > this.maxUploadBytes) {
       throw new Error(
-        `Attachment exceeds size limit (${attachment.size}/${this.maxUploadBytes} bytes).`,
+        `Attachment exceeds size limit (${attachment.sizeBytes}/${this.maxUploadBytes} bytes).`,
       );
     }
 
-    const response = await this.fetchWithValidatedRedirects(attachment.url);
+    const response = await attachment.open(
+      AbortSignal.timeout(this.fetchTimeoutMs),
+    );
     if (!response.ok) {
       throw new Error(`Download failed with HTTP ${response.status}.`);
     }
@@ -227,59 +191,21 @@ export class UploadService {
     return {
       path: relPath,
       originalName: attachment.name || filename,
-      mimeType: attachment.contentType?.trim() || "application/octet-stream",
+      mimeType: attachment.mimeType?.trim() || "application/octet-stream",
       sizeBytes: receivedBytes,
     };
-  }
-
-  private async fetchWithValidatedRedirects(rawUrl: string): Promise<Response> {
-    let currentUrl = validateDiscordAttachmentUrl(rawUrl, this.allowedHosts);
-    const maxRedirects = 3;
-
-    for (let hop = 0; hop <= maxRedirects; hop++) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.fetchTimeoutMs);
-      let response: Response;
-      try {
-        response = await this.fetchFn(currentUrl.toString(), {
-          redirect: "manual",
-          signal: controller.signal,
-        });
-      } finally {
-        clearTimeout(timer);
-      }
-
-      if (response.status >= 300 && response.status < 400) {
-        const location = response.headers.get("location");
-        if (!location) {
-          throw new Error(
-            `Redirect response (${response.status}) missing Location.`,
-          );
-        }
-        const resolved = new URL(location, currentUrl);
-        currentUrl = validateDiscordAttachmentUrl(
-          resolved.toString(),
-          this.allowedHosts,
-        );
-        continue;
-      }
-
-      return response;
-    }
-
-    throw new Error("Too many redirects while downloading attachment.");
   }
 }
 
 export function formatOwnerMessageWithUploads(options: {
-  readonly messageId: string;
+  readonly messageRef: string;
   readonly text: string;
   readonly saved: readonly SavedUploadRecord[];
   readonly failed: readonly FailedUploadRecord[];
 }): string {
   const trimmedText = options.text.trim();
   const lines: string[] = [
-    `<owner_message source="discord_dm" message_id="${escapeXmlText(options.messageId)}">`,
+    `<owner_message message_ref="${escapeXmlText(options.messageRef)}">`,
   ];
 
   if (trimmedText) {

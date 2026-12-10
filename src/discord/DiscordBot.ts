@@ -1,3 +1,4 @@
+import { rm } from "node:fs/promises";
 import {
   AttachmentBuilder,
   ChannelType,
@@ -10,12 +11,14 @@ import {
   type PartialDMChannel,
   Partials,
 } from "discord.js";
-import { handleCommand, isCommandMessage } from "../commands/index.ts";
+import { parseCommandText, runCommand } from "../commands/index.ts";
 import {
   defaultCommandPrefix,
+  defaultEmbedColor,
+  defaultWorkspaceMaxUploadBytes,
   resolveDiscordToken,
 } from "../constants/index.ts";
-import type { TurnOutput } from "../contracts/index.ts";
+import type { InboundAttachment, TurnOutput } from "../contracts/index.ts";
 import type { TurnCoordinator } from "../engine/index.ts";
 import { logger } from "../utils/index.ts";
 import {
@@ -38,6 +41,54 @@ export interface DiscordBotOptions {
 }
 
 const initialGreeting = "Hello sir! I am Ned, your personal assistant. 👋";
+const allowedDiscordHosts = new Set([
+  "cdn.discordapp.com",
+  "media.discordapp.net",
+]);
+
+function validateDiscordAttachmentUrl(rawUrl: string): URL {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error("Invalid attachment URL.");
+  }
+  if (parsed.protocol !== "https:") {
+    throw new Error("Attachment URL must use HTTPS.");
+  }
+  if (!allowedDiscordHosts.has(parsed.hostname.toLowerCase())) {
+    throw new Error(`Disallowed attachment host: ${parsed.hostname}`);
+  }
+  return parsed;
+}
+
+async function openDiscordAttachment(
+  rawUrl: string,
+  signal: AbortSignal,
+): Promise<Response> {
+  let currentUrl = validateDiscordAttachmentUrl(rawUrl);
+  const maxRedirects = 3;
+  for (let hop = 0; hop <= maxRedirects; hop++) {
+    const response = await fetch(currentUrl.toString(), {
+      redirect: "manual",
+      signal,
+    });
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get("location");
+      if (!location) {
+        throw new Error(
+          `Redirect response (${response.status}) missing Location.`,
+        );
+      }
+      currentUrl = validateDiscordAttachmentUrl(
+        new URL(location, currentUrl).toString(),
+      );
+      continue;
+    }
+    return response;
+  }
+  throw new Error("Too many redirects while downloading attachment.");
+}
 
 export class NedDiscordBot {
   private readonly client: Client;
@@ -164,47 +215,57 @@ export class NedDiscordBot {
     const hasAttachments = message.attachments.size > 0;
     if (!content.trim() && !hasAttachments) return;
 
-    if (content.trim() && isCommandMessage(content, this.commandPrefix)) {
-      const result = await handleCommand(
-        content,
+    const parsedCommand = content.trim()
+      ? parseCommandText(content, this.commandPrefix)
+      : undefined;
+    if (parsedCommand) {
+      const result = await runCommand(
+        parsedCommand,
         this.coordinator,
+        { maxFileBytes: defaultWorkspaceMaxUploadBytes },
         this.commandPrefix,
       );
-      if (!result.ignored) {
+      if (result) {
         let embed: EmbedBuilder | undefined;
-        if (result.embed) {
+        if (result.card) {
           embed = new EmbedBuilder()
-            .setTitle(result.embed.title)
-            .setColor(result.embed.color)
+            .setTitle(result.card.title)
+            .setColor(defaultEmbedColor)
             .addFields(
-              result.embed.fields.map((field) => ({
+              result.card.fields.map((field) => ({
                 name: field.name,
                 value: field.value,
                 inline: field.inline ?? false,
               })),
             );
-          if (result.embed.description) {
-            embed.setDescription(result.embed.description);
+          if (result.card.description) {
+            embed.setDescription(result.card.description);
           }
-          if (result.embed.footer) {
-            embed.setFooter({ text: result.embed.footer });
+          if (result.card.footer) {
+            embed.setFooter({ text: result.card.footer });
           }
         }
 
-        if (result.attachment) {
-          const attachment = new AttachmentBuilder(result.attachment.buffer, {
-            name: result.attachment.filename,
-          });
-          await this.sender.sendAttachment(dmChannel, {
-            ...(embed
-              ? { embeds: [embed] }
-              : { content: result.reply || undefined }),
-            files: [attachment],
-          });
-        } else if (embed) {
-          await this.sender.sendAttachment(dmChannel, { embeds: [embed] });
-        } else if (result.reply) {
-          await this.sender.sendText(dmChannel, result.reply);
+        try {
+          if (result.file) {
+            const attachment = new AttachmentBuilder(result.file.filePath, {
+              name: result.file.filename,
+            });
+            await this.sender.sendAttachment(dmChannel, {
+              ...(embed
+                ? { embeds: [embed] }
+                : { content: result.text || undefined }),
+              files: [attachment],
+            });
+          } else if (embed) {
+            await this.sender.sendAttachment(dmChannel, { embeds: [embed] });
+          } else if (result.text) {
+            await this.sender.sendText(dmChannel, result.text);
+          }
+        } finally {
+          if (result.file?.deleteAfterSend) {
+            await rm(result.file.filePath, { force: true }).catch(() => {});
+          }
         }
       }
       return;
@@ -219,14 +280,15 @@ export class NedDiscordBot {
 
     let prompt = content;
     if (hasAttachments && this.uploadService) {
-      const incoming = [...message.attachments.values()].map((att) => ({
-        id: att.id,
+      const incoming: InboundAttachment[] = [
+        ...message.attachments.values(),
+      ].map((att) => ({
         name: att.name,
-        url: att.url,
-        contentType: att.contentType,
-        size: att.size,
+        mimeType: att.contentType ?? undefined,
+        sizeBytes: att.size,
+        open: (signal) => openDiscordAttachment(att.url, signal),
       }));
-      const ingestion = await this.uploadService.ingestAttachments(incoming);
+      const ingestion = await this.uploadService.ingest(incoming);
       if (ingestion.saved.length === 0 && !content.trim()) {
         const reasons = ingestion.failed
           .map((f) => `${f.originalName}: ${f.reason}`)
@@ -238,7 +300,7 @@ export class NedDiscordBot {
         return;
       }
       prompt = formatOwnerMessageWithUploads({
-        messageId: message.id,
+        messageRef: message.id,
         text: content,
         saved: ingestion.saved,
         failed: ingestion.failed,

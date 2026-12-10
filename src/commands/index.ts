@@ -1,7 +1,2 @@
-export { handleCommand, isCommandMessage } from "./CommandHandler.ts";
-export type {
-  CommandAttachment,
-  CommandEmbed,
-  CommandEmbedField,
-  CommandResult,
-} from "./CommandHandler.ts";
+export { runCommand } from "./CommandHandler.ts";
+export { parseCommandText } from "./CommandParser.ts";

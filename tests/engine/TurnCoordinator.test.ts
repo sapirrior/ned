@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { handleCommand } from "../../src/commands/index.ts";
+import { parseCommandText, runCommand } from "../../src/commands/index.ts";
 import type { TurnOutput } from "../../src/contracts/index.ts";
 import {
   type NedContextInfo,
@@ -314,9 +314,13 @@ describe("TurnCoordinator", () => {
       output: createSilentOutput(),
     });
 
-    const stopRes = await handleCommand("!stop", coordinator);
-    expect(stopRes.handled).toBe(true);
-    expect(stopRes.reply).toContain("Stopping");
+    const parsed = parseCommandText("!stop", "!");
+    expect(parsed).toBeDefined();
+    const stopRes = await runCommand(parsed!, coordinator, {
+      maxFileBytes: 25 * 1024 * 1024,
+    });
+    expect(stopRes).toBeDefined();
+    expect(stopRes!.text).toContain("Stopping");
     expect(fake.abortedReason).toBe("Stopped by user.");
 
     await turnPromise;

@@ -2,11 +2,9 @@ export {
   formatOwnerMessageWithUploads,
   sanitizeUploadFilename,
   UploadService,
-  validateDiscordAttachmentUrl,
 } from "./UploadService.ts";
 export type {
   FailedUploadRecord,
-  IncomingAttachment,
   SavedUploadRecord,
   UploadIngestionResult,
   UploadServiceOptions,
