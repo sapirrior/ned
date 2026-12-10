@@ -7,7 +7,7 @@
   "license": "Apache-2.0",
   "scripts": {
     "dev": "bun --watch src/index.ts",
-    "start": "bun src/index.ts",
+    "start": "bun --smol src/index.ts",
     "check": "bun check",
     "fmt": "bun fmt",
     "fmt:check": "bun fmt --check",

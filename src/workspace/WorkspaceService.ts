@@ -2,6 +2,7 @@ import {
   chmod,
   lstat,
   mkdir,
+  open,
   readdir,
   readFile,
   realpath,
@@ -296,16 +297,31 @@ export class WorkspaceService {
 
     const totalBytes = stats.size;
     const truncated = totalBytes > this.maxReadBytes;
-    const rawBuf = await readFile(absolutePath);
-    const slice = truncated ? rawBuf.subarray(0, this.maxReadBytes) : rawBuf;
+    const length = Math.min(totalBytes, this.maxReadBytes);
+    if (length === 0) {
+      return {
+        path: normalizedRel,
+        content: "",
+        bytesRead: 0,
+        totalBytes,
+        truncated,
+      };
+    }
 
-    return {
-      path: normalizedRel,
-      content: slice.toString("utf8"),
-      bytesRead: slice.byteLength,
-      totalBytes,
-      truncated,
-    };
+    const handle = await open(absolutePath, "r");
+    try {
+      const buf = Buffer.allocUnsafe(length);
+      const { bytesRead } = await handle.read(buf, 0, length, 0);
+      return {
+        path: normalizedRel,
+        content: buf.subarray(0, bytesRead).toString("utf8"),
+        bytesRead,
+        totalBytes,
+        truncated,
+      };
+    } finally {
+      await handle.close();
+    }
   }
 
   async write(rawPath: string, content: string): Promise<WorkspaceWriteResult> {

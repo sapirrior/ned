@@ -108,6 +108,7 @@ describe("WorkspaceService", () => {
     const readRes = await ws.read("sample.txt");
     expect(readRes.truncated).toBe(true);
     expect(readRes.content).toBe("0123456789");
+    expect(readRes.bytesRead).toBe(10);
     expect(readRes.totalBytes).toBe(16);
 
     // Concurrent writes to same path should not corrupt file
