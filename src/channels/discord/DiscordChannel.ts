@@ -32,6 +32,9 @@ import {
 } from "./DiscordMessageSender.ts";
 import { renderCard } from "./DiscordRenderer.ts";
 
+const defaultDiscordBotAvatarUrl =
+  "https://raw.githubusercontent.com/sapirrior/ned/main/assets/logo.png";
+
 export class DiscordChannel implements ChannelAdapter {
   readonly id = "discord";
   readonly limits: ChannelLimits = {
@@ -158,6 +161,15 @@ export class DiscordChannel implements ChannelAdapter {
     logger.info(`Discord connected as ${readyClient.user.tag}.`, {
       subsystem: "channels",
     });
+
+    try {
+      await readyClient.user.setAvatar(defaultDiscordBotAvatarUrl);
+    } catch (err) {
+      logger.warn(
+        `Failed to update Discord bot avatar: ${err instanceof Error ? err.message : String(err)}`,
+        { subsystem: "channels" },
+      );
+    }
 
     try {
       const master = await readyClient.users.fetch(this.config.owner_id);
