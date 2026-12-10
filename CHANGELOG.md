@@ -4,6 +4,21 @@ All notable changes to Ned will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.3] - 2026-12-10
+
+Test release adding `SafePaths`, `SkillTool`, five built-in skills, and cookbook-driven system/worker prompts.
+
+### Added
+
+- **SafePaths (`src/utils/SafePaths.ts`)**
+  - Shared path-containment and segment-by-segment symlink escape validation (`isPathInsideRoot`, `validateRelativeSubpath`, `isSymlinkContained`, `resolveContainedPath`), wired into `WorkspaceService` and `SkillTool`.
+- **Skill System (`SkillTool`) & Built-in Skills (`src/utils/skills/`)**
+  - Added `skill` tool (`src/tools/SkillTool.ts`) for both Ned and background workers supporting `list_skills`, `search_skills` (fuzzy token/subsequence/Levenshtein scoring), `read_skill`, `list_skill_files`, and `read_skill_file`.
+  - Discovers built-in (`src/utils/skills/`) and user-added (`<NED_HOME>/skills/`) skills by folder-name ID with `(n)` collision disambiguation and `SafePaths` containment tests (`tests/tools/SkillTool.test.ts`).
+  - Added five built-in skills: `artifact-skill`, `find-skills`, `memory-and-history`, `task-management`, and `worker-orchestration`.
+- **Prompt & Docs Updates**
+  - Streamlined `SystemPrompt.ts` and `WorkerPrompt.ts` with inline skill citations and a dedicated `Skills (your cookbooks)` section, and documented Skills in `docs/using-ned.md` and `docs/configuring-ned.md`.
+
 ## [0.1.2] - 2026-12-10
 
 Test release adding multimodal audio and image transcription via `MediaTool`.
@@ -52,6 +67,7 @@ First test release of **Ned**, a self-hosted, single-owner personal AI agent bui
   - Rich embed command replies for `!help`, `!info`, `!context`, `!clear`, `!reset`, `!soul`, `!model`, `!effort`, `!tasks`, `!workers`, `!stop`, `!stopworkers`, and `!archive`.
   - Zod-validated `SettingsStore`, `ProviderAuth`, `bun --smol` startup script, bounded shutdown turn settlement, and user/configuration docs (`docs/using-ned.md`, `docs/configuring-ned.md`, `README.md`).
 
+[0.1.3]: https://github.com/sapirrior/ned/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/sapirrior/ned/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/sapirrior/ned/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/sapirrior/ned/releases/tag/v0.1.0
