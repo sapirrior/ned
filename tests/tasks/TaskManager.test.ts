@@ -98,8 +98,15 @@ class FakeTaskEngine implements TurnDispatcher {
   getWorkersInfo() {
     return { workers: [], maxWorkers: 20, maxActiveWorkers: 10 };
   }
+  mediaModel = "dummy_multimodel";
+
   async setModel(model: string): Promise<ResolvedProviderCheck> {
     this.model = model;
+    return { model, provider: "openai", baseUrl: "https://api.openai.com/v1" };
+  }
+
+  async setMediaModel(model: string): Promise<ResolvedProviderCheck> {
+    this.mediaModel = model;
     return { model, provider: "openai", baseUrl: "https://api.openai.com/v1" };
   }
   async setEffort(effort: typeof this.effort): Promise<void> {

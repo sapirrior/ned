@@ -13,6 +13,7 @@ import {
   defaultMaxActiveWorkers,
   defaultMaxTasks,
   defaultMaxWorkers,
+  defaultMediaModel,
   defaultMemoryCharLimit,
   defaultModel,
   defaultUserCharLimit,
@@ -45,7 +46,11 @@ import {
   type SettingsStore,
 } from "../settings/index.ts";
 import type { TaskRecord, TaskStore } from "../tasks/index.ts";
-import { ensureMemoryFiles, readAllMemories } from "../tools/index.ts";
+import {
+  ensureMemoryFiles,
+  readAllMemories,
+  type ResolvedMediaProvider,
+} from "../tools/index.ts";
 import { WorkspaceService } from "../workspace/index.ts";
 import {
   createNedToolRegistry,
@@ -61,6 +66,7 @@ import {
 export interface NedEngineOptions {
   readonly homeDir?: string;
   readonly model?: string;
+  readonly mediaModel?: string;
   readonly effort?: AgentReasoningLevel;
   readonly memoryLimit?: number;
   readonly userLimit?: number;
@@ -161,6 +167,7 @@ export interface NedTasksInfo {
 export interface TurnDispatcher {
   readonly isBusy: boolean;
   readonly model: string;
+  readonly mediaModel: string;
   readonly effort: AgentReasoningLevel;
   getHomeDir(): string;
   getStatus(): NedEngineStatus;
@@ -170,6 +177,7 @@ export interface TurnDispatcher {
   getWorkersInfo(): NedWorkersInfo;
   stopWorkers?(): Promise<number>;
   setModel(model: string): Promise<ResolvedProviderCheck>;
+  setMediaModel(model: string): Promise<ResolvedProviderCheck>;
   setEffort(effort: AgentReasoningLevel): Promise<void>;
   resetChat(): Promise<void>;
   abort(reason?: string): void;
@@ -199,6 +207,7 @@ export class NedEngine implements TurnDispatcher {
   private readonly workspace: WorkspaceService;
   private readonly tools: ToolRegistry;
   private currentModel: string;
+  private currentMediaModel: string;
   private currentEffort: AgentReasoningLevel;
   private lastStepTokens: number | undefined;
   private running = false;
@@ -238,6 +247,8 @@ export class NedEngine implements TurnDispatcher {
       });
 
     this.currentModel = options.model ?? persisted?.model ?? defaultModel;
+    this.currentMediaModel =
+      options.mediaModel ?? persisted?.media_model ?? defaultMediaModel;
     this.currentEffort = options.effort ?? persisted?.effort ?? defaultEffort;
 
     this.tools = createNedToolRegistry(
@@ -251,6 +262,7 @@ export class NedEngine implements TurnDispatcher {
         taskStore: options.taskStore,
         workerControl: options.workerControl,
         workspaceService: this.workspace,
+        resolveMediaProvider: () => this.resolveMediaProvider(),
         getActiveOutput: () => this.activeOutput,
       },
       options.extraToolProviders,
@@ -342,6 +354,10 @@ export class NedEngine implements TurnDispatcher {
     return this.currentModel;
   }
 
+  get mediaModel(): string {
+    return this.currentMediaModel;
+  }
+
   get effort(): AgentReasoningLevel {
     return this.currentEffort;
   }
@@ -368,6 +384,39 @@ export class NedEngine implements TurnDispatcher {
     return {
       model: resolved.configuredModelId,
       provider: resolved.provider,
+      baseUrl: resolved.baseUrl,
+    };
+  }
+
+  async setMediaModel(model: string): Promise<ResolvedProviderCheck> {
+    const resolved = resolveModelAndAuth(model, {
+      providerConfig: this.providerConfig,
+      compatibleBaseUrl: this.settings?.getSettings().compatible_base_url,
+    });
+    this.currentMediaModel = resolved.modelId;
+    await this.settings?.update({ media_model: resolved.modelId });
+    return {
+      model: resolved.modelId,
+      provider: resolved.provider,
+      baseUrl: resolved.baseUrl,
+    };
+  }
+
+  private resolveMediaProvider(): ResolvedMediaProvider {
+    if (this.currentMediaModel === defaultMediaModel) {
+      return {
+        modelId: defaultMediaModel,
+        apiKey: "",
+        baseUrl: "",
+      };
+    }
+    const resolved = resolveModelAndAuth(this.currentMediaModel, {
+      providerConfig: this.providerConfig,
+      compatibleBaseUrl: this.settings?.getSettings().compatible_base_url,
+    });
+    return {
+      modelId: resolved.modelId,
+      apiKey: resolved.apiKey,
       baseUrl: resolved.baseUrl,
     };
   }

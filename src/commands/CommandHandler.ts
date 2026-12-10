@@ -190,6 +190,28 @@ export async function runCommand(
     }
   }
 
+  if (name === "mediamodel") {
+    if (!arg) {
+      return cardReply(
+        "Media Model",
+        `Current media model: \`${engine.mediaModel}\``,
+      );
+    }
+
+    try {
+      const updated = await engine.setMediaModel(arg);
+      return cardReply(
+        "Media Model Updated",
+        `Media model set to \`${updated.model}\`.`,
+      );
+    } catch (err) {
+      return cardReply(
+        "Media Model Error",
+        err instanceof Error ? err.message : String(err),
+      );
+    }
+  }
+
   if (name === "effort") {
     if (!arg) {
       return cardReply("Effort", `Current effort: \`${engine.effort}\``);

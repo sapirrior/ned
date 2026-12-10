@@ -15,12 +15,14 @@ import {
   type ArtifactPayload,
   createArtifactTool,
   createHistoryTool,
+  createMediaTool,
   createMemoryTool,
   createTaskTool,
   createTimeTool,
   createWorkerReportTool,
   createWorkerTool,
   createWorkspaceTool,
+  type ResolvedMediaProvider,
 } from "../tools/index.ts";
 import type { WorkspaceService } from "../workspace/index.ts";
 
@@ -34,12 +36,15 @@ export interface NedToolContext {
   readonly taskStore?: TaskStore;
   readonly workerControl?: WorkerControl;
   readonly workspaceService: WorkspaceService;
+  readonly resolveMediaProvider?: () => ResolvedMediaProvider;
   readonly getActiveOutput: () => TurnOutput | undefined;
 }
 
 export interface WorkerToolRegistryContext {
   readonly historyStore?: HistoryStore;
   readonly workspaceService: WorkspaceService;
+  readonly resolveMediaProvider?: () => ResolvedMediaProvider;
+  readonly maxUploadBytes?: number;
   readonly reportSink: WorkerReportSink;
 }
 
@@ -67,6 +72,16 @@ const coreToolProviders: readonly NedToolProvider[] = [
       : [],
   (ctx) => (ctx.workerControl ? [createWorkerTool(ctx.workerControl)] : []),
   (ctx) => [createWorkspaceTool(ctx.workspaceService)],
+  (ctx) =>
+    ctx.resolveMediaProvider
+      ? [
+          createMediaTool({
+            workspace: ctx.workspaceService,
+            maxBytes: ctx.maxUploadBytes,
+            resolveProvider: ctx.resolveMediaProvider,
+          }),
+        ]
+      : [],
   (ctx) => [
     createArtifactTool({
       workspace: ctx.workspaceService,
@@ -115,6 +130,15 @@ export function createWorkerToolRegistry(
   }
   registry.register(createTimeTool());
   registry.register(createWorkspaceTool(ctx.workspaceService));
+  if (ctx.resolveMediaProvider) {
+    registry.register(
+      createMediaTool({
+        workspace: ctx.workspaceService,
+        maxBytes: ctx.maxUploadBytes,
+        resolveProvider: ctx.resolveMediaProvider,
+      }),
+    );
+  }
   registry.register(createWorkerReportTool(ctx.reportSink));
 
   return registry;

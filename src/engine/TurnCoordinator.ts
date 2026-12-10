@@ -84,6 +84,10 @@ export class TurnCoordinator implements TurnDispatcher {
     return this.engine.model;
   }
 
+  get mediaModel(): string {
+    return this.engine.mediaModel;
+  }
+
   get effort(): AgentReasoningLevel {
     return this.engine.effort;
   }
@@ -165,6 +169,13 @@ export class TurnCoordinator implements TurnDispatcher {
       throw new Error("Cannot change model while a turn is running.");
     }
     return await this.engine.setModel(model);
+  }
+
+  async setMediaModel(model: string): Promise<ResolvedProviderCheck> {
+    if (this.isBusy) {
+      throw new Error("Cannot change media model while a turn is running.");
+    }
+    return await this.engine.setMediaModel(model);
   }
 
   async setEffort(effort: AgentReasoningLevel): Promise<void> {

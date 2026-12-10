@@ -4,7 +4,7 @@ import {
   ChannelManager,
   NedChannelHost,
 } from "../channels/index.ts";
-import { resolveHomeDir } from "../constants/index.ts";
+import { defaultMediaModel, resolveHomeDir } from "../constants/index.ts";
 import {
   createNedEngine,
   createWorkerToolRegistry,
@@ -112,6 +112,27 @@ export class Application {
         createWorkerToolRegistry({
           historyStore: this.engine?.historyDb,
           workspaceService,
+          maxUploadBytes: settings.workspace_max_upload_bytes,
+          resolveMediaProvider: () => {
+            const currentSettings = this.settingsStore!.getSettings();
+            const mediaModel =
+              this.engine?.mediaModel ?? currentSettings.media_model;
+            if (mediaModel === defaultMediaModel) {
+              return {
+                modelId: defaultMediaModel,
+                apiKey: "",
+                baseUrl: "",
+              };
+            }
+            const resolved = resolveModelAndAuth(mediaModel, {
+              compatibleBaseUrl: currentSettings.compatible_base_url,
+            });
+            return {
+              modelId: resolved.modelId,
+              apiKey: resolved.apiKey,
+              baseUrl: resolved.baseUrl,
+            };
+          },
           reportSink: sink,
         }),
     });
