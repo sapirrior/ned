@@ -1,6 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { canonicalProviderIds, resolveHomeDir } from "../constants/index.ts";
+import { parseModelContextTag, stripModelContextTag } from "./Format.ts";
 import { logger } from "./Logger.ts";
 
 const modelsDevApiUrl = "https://models.dev/api.json";
@@ -173,15 +174,21 @@ export async function findModelContextLimit(
   options: FindModelContextOptions = {},
 ): Promise<number | null> {
   const trimmed = modelIdentifier.trim();
-  const slashIndex = trimmed.indexOf("/");
-  if (slashIndex <= 0 || slashIndex === trimmed.length - 1) {
+  const manualLimit = parseModelContextTag(trimmed);
+  if (manualLimit !== null) {
+    return manualLimit;
+  }
+
+  const stripped = stripModelContextTag(trimmed);
+  const slashIndex = stripped.indexOf("/");
+  if (slashIndex <= 0 || slashIndex === stripped.length - 1) {
     return null;
   }
 
-  const rawProvider = trimmed.slice(0, slashIndex);
+  const rawProvider = stripped.slice(0, slashIndex);
   const provider =
     canonicalProviderIds[rawProvider.toLowerCase()] ?? rawProvider;
-  const modelId = trimmed.slice(slashIndex + 1);
+  const modelId = stripped.slice(slashIndex + 1);
 
   if (provider === "compatible") {
     return compatibleAssumedContext;

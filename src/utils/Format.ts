@@ -32,6 +32,41 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
 }
 
+const minManualContextTokens = 8_000;
+const maxManualContextTokens = 1_000_000;
+const trailingContextTagPattern = /\[([^\]]*)\]$/;
+const contextNumberPattern = /^(\d+(?:\.\d+)?)\s*([km])?$/i;
+
+export function stripModelContextTag(modelIdentifier: string): string {
+  return modelIdentifier.trim().replace(trailingContextTagPattern, "").trim();
+}
+
+export function parseModelContextTag(modelIdentifier: string): number | null {
+  const tagMatch = modelIdentifier.trim().match(trailingContextTagPattern);
+  if (!tagMatch) return null;
+
+  const rawValue = tagMatch[1]?.trim() ?? "";
+  const numberMatch = rawValue.match(contextNumberPattern);
+  if (!numberMatch) return null;
+
+  const numericValue = Number(numberMatch[1]);
+  if (!Number.isFinite(numericValue)) return null;
+
+  const suffix = numberMatch[2]?.toLowerCase();
+  const multiplier = suffix === "m" ? 1_000_000 : suffix === "k" ? 1_000 : 1;
+  const tokens = Math.round(numericValue * multiplier);
+
+  if (
+    !Number.isFinite(tokens) ||
+    tokens < minManualContextTokens ||
+    tokens > maxManualContextTokens
+  ) {
+    return null;
+  }
+
+  return tokens;
+}
+
 export function formatDuration(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return "0s";
   const total = Math.floor(seconds);
