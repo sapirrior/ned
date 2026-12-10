@@ -2,7 +2,9 @@ import type { AgentReasoningLevel } from "@amaranthic/hernex";
 import { z } from "zod";
 import {
   defaultEffort,
+  defaultMaxActiveWorkers,
   defaultMaxTasks,
+  defaultMaxWorkers,
   defaultMemoryCharLimit,
   defaultModel,
   defaultPendingContextMaxChars,
@@ -12,6 +14,7 @@ import {
   defaultTaskMinimumIntervalMinutes,
   defaultTaskPollIntervalMs,
   defaultUserCharLimit,
+  defaultWorkerMaxSteps,
   defaultWorkspaceMaxReadBytes,
   defaultWorkspaceMaxUploadBytes,
   defaultWorkspaceMaxWriteBytes,
@@ -46,6 +49,9 @@ export const nedSettingsSchema = z
     max_tasks: z.number().int().positive().max(100),
     task_poll_interval_ms: z.number().int().min(1000).max(3_600_000),
     task_minimum_interval_minutes: z.number().int().min(30).max(10_080),
+    max_workers: z.number().int().positive().max(100),
+    max_active_workers: z.number().int().positive().max(20),
+    worker_max_steps: z.number().int().min(5).max(100),
     workspace_max_upload_bytes: z
       .number()
       .int()
@@ -85,6 +91,9 @@ export function createDefaultSettings(): NedSettings {
     max_tasks: defaultMaxTasks,
     task_poll_interval_ms: defaultTaskPollIntervalMs,
     task_minimum_interval_minutes: defaultTaskMinimumIntervalMinutes,
+    max_workers: defaultMaxWorkers,
+    max_active_workers: defaultMaxActiveWorkers,
+    worker_max_steps: defaultWorkerMaxSteps,
     workspace_max_upload_bytes: defaultWorkspaceMaxUploadBytes,
     workspace_max_read_bytes: defaultWorkspaceMaxReadBytes,
     workspace_max_write_bytes: defaultWorkspaceMaxWriteBytes,

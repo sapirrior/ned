@@ -6,6 +6,7 @@ export type LogSubsystem =
   | "engine"
   | "tool"
   | "tasks"
+  | "workers"
   | "workspace"
   | "settings"
   | "history";
@@ -15,6 +16,7 @@ export interface LogMetadata {
   readonly turnId?: string;
   readonly callId?: string;
   readonly taskId?: string;
+  readonly workerId?: string;
   readonly messageId?: string;
   readonly durationMs?: number;
   readonly [key: string]: string | number | boolean | undefined;

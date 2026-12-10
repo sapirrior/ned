@@ -15,3 +15,10 @@ export type {
   ReplyCard,
   ReplyCardField,
 } from "./ChannelContract.ts";
+export type {
+  NedWorkersInfo,
+  WorkerControl,
+  WorkerRecord,
+  WorkerReportSink,
+  WorkerStatus,
+} from "./WorkerContract.ts";

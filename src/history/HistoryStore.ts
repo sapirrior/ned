@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { resolveHomeDir } from "../constants/index.ts";
 
 export type HistoryRole = "user" | "assistant" | "tool_call" | "tool_result";
-export type HistorySource = "turn" | "tool_context" | "task";
+export type HistorySource = "turn" | "tool_context" | "task" | "worker";
 
 export interface HistoryEntryInput {
   readonly role: HistoryRole;
@@ -67,7 +67,7 @@ export class HistoryStore {
         role TEXT NOT NULL CHECK(role IN ('user', 'assistant', 'tool_call', 'tool_result')),
         content TEXT NOT NULL,
         message_ref TEXT,
-        source TEXT NOT NULL DEFAULT 'turn' CHECK(source IN ('turn', 'tool_context', 'task')),
+        source TEXT NOT NULL DEFAULT 'turn' CHECK(source IN ('turn', 'tool_context', 'task', 'worker')),
         created_at TEXT NOT NULL
       );
     `);
