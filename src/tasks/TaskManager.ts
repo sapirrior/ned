@@ -42,6 +42,22 @@ export function computeNextRecurringUtc(
   return new Date(nextMs).toISOString();
 }
 
+export function formatScheduledTaskPrompt(task: TaskRecord): string {
+  const scheduleType = task.cron
+    ? `recurring cron (${task.cron}, ${task.time_zone ?? "UTC"})`
+    : task.once
+      ? "one-time"
+      : "recurring interval";
+  return [
+    "[Scheduled Task Due Now]",
+    ...(task.title ? [`Title: ${task.title}`] : []),
+    `Schedule: ${scheduleType} (due ${task.time_utc})`,
+    `Instruction: ${task.prompt}`,
+    "",
+    "Execute this instruction now (using tools if needed) and send a concise, natural standalone message directly to the owner. Do not mention the scheduler, task IDs, or that a task triggered.",
+  ].join("\n");
+}
+
 export class TaskManager {
   private readonly store: TaskStore;
   private readonly coordinator: TurnCoordinator;
@@ -158,7 +174,7 @@ export class TaskManager {
       scheduledUtc: task.time_utc,
     });
 
-    const prompt = `Task: ${task.prompt}`;
+    const prompt = formatScheduledTaskPrompt(task);
     try {
       const result = await this.coordinator.runTurn(
         prompt,

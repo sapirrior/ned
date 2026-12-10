@@ -255,7 +255,9 @@ describe("TaskManager", () => {
     manager.stop();
 
     expect(ran).toBe(true);
-    expect(engine.prompts).toEqual(["Task: Send daily digest"]);
+    expect(engine.prompts).toHaveLength(1);
+    expect(engine.prompts[0]).toContain("[Scheduled Task Due Now]");
+    expect(engine.prompts[0]).toContain("Instruction: Send daily digest");
     expect(store.list()).toEqual([]);
   });
 
@@ -332,10 +334,12 @@ describe("TaskManager", () => {
 
     manager.start();
     expect(await manager.tick(now + 5000)).toBe(true);
-    expect(engine.prompts).toEqual(["Task: First"]);
+    expect(engine.prompts).toHaveLength(1);
+    expect(engine.prompts[0]).toContain("Instruction: First");
 
     expect(await manager.tick(now + 5000)).toBe(true);
-    expect(engine.prompts).toEqual(["Task: First", "Task: Recurring"]);
+    expect(engine.prompts).toHaveLength(2);
+    expect(engine.prompts[1]).toContain("Instruction: Recurring");
 
     const remaining = store.list();
     expect(remaining).toHaveLength(1);
@@ -392,7 +396,9 @@ describe("TaskManager", () => {
     expect(await manager.tick(Date.parse("2026-12-10T05:00:05.000Z"))).toBe(
       true,
     );
-    expect(engine.prompts).toEqual(["Task: Daily NY check"]);
+    expect(engine.prompts).toHaveLength(1);
+    expect(engine.prompts[0]).toContain("Title: Midnight NY Check");
+    expect(engine.prompts[0]).toContain("Instruction: Daily NY check");
 
     const updated = store.list().find((t) => t.id === created.task.id)!;
     expect(updated.run_count).toBe(1);
