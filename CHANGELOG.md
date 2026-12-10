@@ -1,0 +1,31 @@
+# Changelog
+
+All notable changes to Ned will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0] - 2026-12-10
+
+First test release of **Ned**, a self-hosted, single-owner personal AI agent built on Bun and `@amaranthic/hernex`.
+
+### Added
+
+- **Core Agent & Engine**
+  - Persistent single-conversation `main` thread via Hernex `AgentEngine` and `FileThreadStore` with `TurnCoordinator` serialization and `PendingContextInbox` post-tool message injection.
+  - Automatic 75% context compaction (`Compactor`) with models.dev context-limit lookup (`ContextFinder`) and a 128k fallback.
+  - Layered `SystemPrompt` with `SOUL.md`, `USER.md`, and `MEMORY.md` memory files and lazy documentation loading.
+- **Persistent Background Workers**
+  - Orchestrator-worker architecture (`WorkerStore`, `WorkerManager`) with isolated persisted worker threads (`<NED_HOME>/worker-threads/`), pointer metadata (`<NED_HOME>/workers.json`), `WorkerTool`, `WorkerReportTool`, and dedicated `WorkerPrompt`.
+  - Console logging for worker turns, tool calls, and fatal events, plus `max_workers`, `max_active_workers`, and `worker_max_steps` settings.
+- **Tools**
+  - `workspace` (`WorkspaceService`), `artifact`, `memory`, `history` (SQLite FTS5 via `bun:sqlite`), `task`, `time` (timezone-aware), `worker`, and `worker_report`, alongside Hernex web search/fetch tools.
+- **Scheduled Tasks**
+  - `TaskStore` and `TaskManager` supporting one-shot (`time_utc`) and recurring cron (`cron` + `timezone`) schedules, pause/resume, run/error metadata, and structured scheduled-turn prompts.
+- **Channel Runtime & Discord Adapter**
+  - Channel-agnostic `ChannelManager`, `ChannelRegistry`, `ChannelFactory`, and `TurnOutput` contracts with strict architectural boundary tests.
+  - DM-only, single-owner `DiscordChannel` adapter (`NED_DISCORD_TOKEN`, `NED_MASTER_DISCORD_ID`), attachment uploads to `workspace/uploads/`, startup avatar sync from `assets/logo.png`, and custom status presence (`Sleeping...` when idle, rotating busy verbs while active).
+- **Commands & Operations**
+  - Rich embed command replies for `!help`, `!info`, `!context`, `!clear`, `!reset`, `!soul`, `!model`, `!effort`, `!tasks`, `!workers`, `!stop`, `!stopworkers`, and `!archive`.
+  - Zod-validated `SettingsStore`, `ProviderAuth`, `bun --smol` startup script, bounded shutdown turn settlement, and user/configuration docs (`docs/using-ned.md`, `docs/configuring-ned.md`, `README.md`).
+
+[0.1.0]: https://github.com/sapirrior/ned/releases/tag/v0.1.0
