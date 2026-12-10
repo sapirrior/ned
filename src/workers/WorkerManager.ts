@@ -514,6 +514,12 @@ export class WorkerManager implements WorkerControl {
 
     this.activeRunners.set(record.id, runRef);
 
+    logger.info(`Worker turn started: ${record.title}`, {
+      subsystem: "workers",
+      workerId: record.id,
+      model: provider.modelId,
+    });
+
     let finishReason: TurnFinishReason = "error";
     let hadFatalError = false;
     let fatalErrorMessage: string | undefined;
@@ -538,10 +544,28 @@ export class WorkerManager implements WorkerControl {
         }
         currentText = "";
 
-        if (event.type === "toolExecutionStarted") {
+        if (event.type === "toolCallProposed") {
+          logger.info(`Worker tool proposed: ${event.toolName}`, {
+            subsystem: "workers",
+            workerId: record.id,
+            callId: event.callId,
+          });
+        } else if (event.type === "toolExecutionStarted") {
           runRef.currentPhase = "tool_executing";
+          logger.info(`Worker tool started: ${event.toolName}`, {
+            subsystem: "workers",
+            workerId: record.id,
+            callId: event.callId,
+          });
         } else if (event.type === "toolExecutionFinished") {
           runRef.currentPhase = "streaming";
+          logger.info(`Worker tool finished: ${event.toolName}`, {
+            subsystem: "workers",
+            workerId: record.id,
+            callId: event.callId,
+            durationMs: event.durationMs,
+            isError: event.isError,
+          });
         } else if (event.type === "stepFinished" && event.usage) {
           const stepTokens =
             event.usage.promptTokens + event.usage.completionTokens ||
@@ -555,8 +579,17 @@ export class WorkerManager implements WorkerControl {
             event.error instanceof Error
               ? event.error.message
               : String(event.error);
+          logger.error(`Fatal worker event (${event.origin})`, event.error, {
+            subsystem: "workers",
+            workerId: record.id,
+          });
         } else if (event.type === "turnFinished") {
           finishReason = event.finishReason;
+          logger.info(`Worker turn finished (${event.finishReason})`, {
+            subsystem: "workers",
+            workerId: record.id,
+            totalTokens: event.totalUsage?.totalTokens,
+          });
         }
       }
 
