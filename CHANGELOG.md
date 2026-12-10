@@ -4,6 +4,18 @@ All notable changes to Ned will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - 2026-12-10
+
+Test release adding per-model manual context window overrides.
+
+### Added
+
+- **Manual Context Window Tag (`[context]`)**
+  - Support an optional trailing `[context]` suffix on model identifiers (e.g., `google/gemini-2.5-flash[1m]`, `compatible/local-model[128k]`, or plain integers like `[100000]`) within `8k`–`1m` tokens; invalid or out-of-range tags are skipped.
+  - Added `parseModelContextTag` and `stripModelContextTag` in `src/utils/Format.ts`, and updated `findModelContextLimit` (`ContextFinder`) to prioritize valid `[context]` tags before the `compatible` `200k` fallback and `models.dev` catalog lookup.
+  - Preserved `configuredModelId` across `ProviderAuth`, `NedEngine`, `Compactor`, `Application`, and `WorkerManager` so settings, `!context`, main-turn auto-compaction, and background workers use the tagged context window while provider API calls receive the stripped `modelId`.
+  - Documented the `[context]` tag in `docs/using-ned.md` and `docs/configuring-ned.md`.
+
 ## [0.1.0] - 2026-12-10
 
 First test release of **Ned**, a self-hosted, single-owner personal AI agent built on Bun and `@amaranthic/hernex`.
@@ -28,4 +40,5 @@ First test release of **Ned**, a self-hosted, single-owner personal AI agent bui
   - Rich embed command replies for `!help`, `!info`, `!context`, `!clear`, `!reset`, `!soul`, `!model`, `!effort`, `!tasks`, `!workers`, `!stop`, `!stopworkers`, and `!archive`.
   - Zod-validated `SettingsStore`, `ProviderAuth`, `bun --smol` startup script, bounded shutdown turn settlement, and user/configuration docs (`docs/using-ned.md`, `docs/configuring-ned.md`, `README.md`).
 
+[0.1.1]: https://github.com/sapirrior/ned/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/sapirrior/ned/releases/tag/v0.1.0
