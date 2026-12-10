@@ -23,3 +23,4 @@ export {
   resolveHomeDir,
   validEfforts,
 } from "./Defaults.ts";
+export { busyStatusVerbs, idleStatusText } from "./StatusVerbs.ts";

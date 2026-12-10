@@ -81,4 +81,6 @@ export interface ChannelAdapter {
   stop(): Promise<void>;
   /** Output toward the owner for turns not triggered by an inbound message. `undefined` if not deliverable right now. */
   openOwnerOutput(): TurnOutput | undefined;
+  /** Optional presence/activity hint when the orchestrator transitions between idle and busy. */
+  setPresenceState?(busy: boolean): void;
 }

@@ -44,6 +44,7 @@ export class TurnCoordinator implements TurnDispatcher {
   private readonly engine: TurnDispatcher;
   private readonly inbox: PendingContextInbox;
   private readonly idleListeners = new Set<() => void>();
+  private readonly busyListeners = new Set<(busy: boolean) => void>();
   private currentPhase: TurnPhase = "idle";
   private currentTrigger: TurnTrigger | null = null;
   private currentTurnId: string | null = null;
@@ -123,6 +124,25 @@ export class TurnCoordinator implements TurnDispatcher {
     };
   }
 
+  onBusyChange(listener: (busy: boolean) => void): () => void {
+    this.busyListeners.add(listener);
+    return () => {
+      this.busyListeners.delete(listener);
+    };
+  }
+
+  private notifyBusyChange(busy: boolean): void {
+    for (const listener of [...this.busyListeners]) {
+      try {
+        listener(busy);
+      } catch (err) {
+        logger.error("TurnCoordinator onBusyChange listener failed", err, {
+          subsystem: "engine",
+        });
+      }
+    }
+  }
+
   submitBackgroundContext(input: {
     readonly messageRef: string;
     readonly text: string;
@@ -198,6 +218,7 @@ export class TurnCoordinator implements TurnDispatcher {
     this.currentTrigger = trigger;
     this.currentTurnId = crypto.randomUUID();
     this.currentToolCallId = null;
+    this.notifyBusyChange(true);
 
     const wiredOptions: NedTurnOptions = {
       ...options,
@@ -243,6 +264,7 @@ export class TurnCoordinator implements TurnDispatcher {
       this.currentTurnId = null;
       this.currentPhase = this.shuttingDown ? "shutting_down" : "idle";
       if (!this.shuttingDown) {
+        this.notifyBusyChange(false);
         for (const listener of [...this.idleListeners]) {
           try {
             listener();

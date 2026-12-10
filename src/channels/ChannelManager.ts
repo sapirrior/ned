@@ -113,4 +113,10 @@ export class ChannelManager {
     }
     return undefined;
   }
+
+  setPresenceState(busy: boolean): void {
+    for (const adapter of this.adapters) {
+      adapter.setPresenceState?.(busy);
+    }
+  }
 }

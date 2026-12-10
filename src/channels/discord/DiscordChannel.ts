@@ -1,5 +1,6 @@
 import { rm } from "node:fs/promises";
 import {
+  ActivityType,
   AttachmentBuilder,
   ChannelType,
   Client,
@@ -11,6 +12,7 @@ import {
   type PartialDMChannel,
   Partials,
 } from "discord.js";
+import { busyStatusVerbs, idleStatusText } from "../../constants/index.ts";
 import type {
   ChannelAdapter,
   ChannelHost,
@@ -47,6 +49,9 @@ export class DiscordChannel implements ChannelAdapter {
   private readonly sender: DiscordMessageSender;
   private host: ChannelHost | undefined;
   private ownerDmChannel: DMChannel | undefined;
+  private presenceTimer: ReturnType<typeof setInterval> | undefined;
+  private presenceBusy = false;
+  private lastVerb: string | undefined;
 
   constructor(
     config: DiscordConfig,
@@ -147,7 +152,71 @@ export class DiscordChannel implements ChannelAdapter {
   }
 
   async stop(): Promise<void> {
+    this.clearPresenceTimer();
     await this.client.destroy();
+  }
+
+  setPresenceState(busy: boolean): void {
+    if (!busy) {
+      this.clearPresenceTimer();
+      if (this.presenceBusy) {
+        this.presenceBusy = false;
+        this.applyCustomPresence(idleStatusText);
+      }
+      return;
+    }
+
+    if (this.presenceBusy) {
+      return;
+    }
+
+    this.presenceBusy = true;
+    this.applyCustomPresence(`${this.pickRandomVerb()}...`);
+    this.presenceTimer = setInterval(() => {
+      if (!this.presenceBusy) return;
+      this.applyCustomPresence(`${this.pickRandomVerb()}...`);
+    }, 15_000);
+  }
+
+  private clearPresenceTimer(): void {
+    if (this.presenceTimer) {
+      clearInterval(this.presenceTimer);
+      this.presenceTimer = undefined;
+    }
+  }
+
+  private pickRandomVerb(): string {
+    if (busyStatusVerbs.length === 0) return "Thinking";
+    if (busyStatusVerbs.length === 1) return busyStatusVerbs[0]!;
+    let candidate =
+      busyStatusVerbs[Math.floor(Math.random() * busyStatusVerbs.length)]!;
+    if (candidate === this.lastVerb) {
+      const idx = busyStatusVerbs.indexOf(candidate);
+      candidate = busyStatusVerbs[(idx + 1) % busyStatusVerbs.length]!;
+    }
+    this.lastVerb = candidate;
+    return candidate;
+  }
+
+  private applyCustomPresence(text: string): void {
+    if (!this.client.isReady()) return;
+    try {
+      this.client.user.setPresence({
+        status: "online",
+        activities: [
+          {
+            name: text,
+            state: text,
+            type: ActivityType.Custom,
+          },
+        ],
+      });
+    } catch (err) {
+      logger.warn(
+        `Failed to update Discord presence: ${err instanceof Error ? err.message : String(err)}`,
+        { subsystem: "channels" },
+      );
+    }
   }
 
   openOwnerOutput(): TurnOutput | undefined {
@@ -161,6 +230,10 @@ export class DiscordChannel implements ChannelAdapter {
     logger.info(`Discord connected as ${readyClient.user.tag}.`, {
       subsystem: "channels",
     });
+
+    this.applyCustomPresence(
+      this.presenceBusy ? `${this.pickRandomVerb()}...` : idleStatusText,
+    );
 
     try {
       await readyClient.user.setAvatar(defaultDiscordBotAvatarUrl);

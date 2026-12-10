@@ -162,6 +162,10 @@ export class Application {
       onIdle: (listener) => this.coordinator!.onIdle(listener),
     });
 
+    this.coordinator.onBusyChange((busy) => {
+      channels.setPresenceState(busy);
+    });
+
     this.taskManager = new TaskManager({
       store: this.taskStore,
       coordinator: this.coordinator,
