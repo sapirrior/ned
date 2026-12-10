@@ -94,11 +94,20 @@ For longer research, multi-step workspace work, or parallel subtasks, Ned can sp
 
 ---
 
-## 8. Current Limitations
+## 8. Skills (Cookbooks & Custom Workflows)
+
+Ned and background workers can discover and read modular **skills** (`SKILL.md` playbooks plus optional `references/` or `examples/` files) via the `skill` tool:
+
+- **Built-in skills** (`src/utils/skills/`): `artifact-skill`, `find-skills`, `memory-and-history`, `task-management`, and `worker-orchestration`.
+- **User-added skills** (`<NED_HOME>/skills/<skill-folder>/SKILL.md`): Drop custom or community skill folders into `<NED_HOME>/skills/` on your host—no restart required. Each skill is identified by its folder name (if a folder name matches a built-in skill, the user skill gets ` (2)` appended).
+
+---
+
+## 9. Current Limitations
 
 Here are things Ned **does not support right now**:
 
-- **Voice messages / audio reading:** Ned cannot listen to or transcribe Discord voice messages yet (planned for a future update).
+- **Audio format compatibility:** With `!mediamodel` set, Ned can transcribe audio and images via the `media` tool, though OpenAI-compatible backends only accept `.wav`/`.mp3` (use a Gemini `google/...` `media_model` for `.ogg` voice notes).
 - **No shell or code execution:** Ned has no terminal access and cannot run bash commands, scripts, or Git on your server.
 - **DM-only, single owner:** Ned does not work in Discord servers/channels and only responds to one configured owner.
 - **Archive size limit:** `!archive` respects your configured upload limit (default 25 MiB). If your `workspace/` grows larger than that, back up `<NED_HOME>` directly from your server.

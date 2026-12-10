@@ -202,10 +202,11 @@ Everything Ned stores lives in one folder (`./.ned` by default, or `NED_HOME_DIR
     MEMORY.md         # Long-term memory notes
   workspace/          # Sandboxed area for Ned's file tools
     uploads/          # Files you send to Ned in Discord DMs
+  skills/             # User-added skill folders (<skill-folder>/SKILL.md)
 ```
 
 > **Important — What NOT to Edit by Hand:**
-> Inside `<NED_HOME>`, **only `settings.json`** (and files inside `workspace/`) should be edited manually. **Do not** manually modify, rename, or delete files in `thread/`, `worker-threads/`, `workers.json`, or `history.db` — thread directories are managed by Hernex and `history.db` is an active SQLite database, and even a single wrong edit can corrupt your state.
+> Inside `<NED_HOME>`, **only `settings.json`**, files inside `workspace/`, and skill folders inside `skills/` should be edited manually. **Do not** manually modify, rename, or delete files in `thread/`, `worker-threads/`, `workers.json`, or `history.db` — thread directories are managed by Hernex and `history.db` is an active SQLite database, and even a single wrong edit can corrupt your state.
 
 ### Backing Up or Moving to Another VPS
 
