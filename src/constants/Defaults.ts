@@ -20,7 +20,6 @@ export const defaultEmbedColor = 0xff92ac;
 export const defaultMemoryCharLimit = 2200;
 export const defaultUserCharLimit = 1400;
 export const defaultFallbackContextTokens = 128_000;
-export const defaultToolResultMaxChars = 20_000;
 export const defaultPendingMessageCharLimit = 2000;
 export const defaultPendingContextMaxItems = 10;
 export const defaultPendingContextMaxChars = 10000;

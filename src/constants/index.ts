@@ -14,7 +14,6 @@ export {
   defaultSchemaVersion,
   defaultTaskMinimumIntervalMinutes,
   defaultTaskPollIntervalMs,
-  defaultToolResultMaxChars,
   defaultUserCharLimit,
   defaultWorkspaceMaxReadBytes,
   defaultWorkspaceMaxUploadBytes,
