@@ -102,6 +102,7 @@ export class Application {
         });
         return {
           modelId: resolved.modelId,
+          contextModel: resolved.configuredModelId,
           apiKey: resolved.apiKey,
           baseUrl: resolved.baseUrl,
           reasoning,

@@ -28,6 +28,7 @@ import type { WorkerStore } from "./WorkerStore.ts";
 
 export interface ResolvedWorkerProvider {
   readonly modelId: string;
+  readonly contextModel?: string;
   readonly apiKey: string;
   readonly baseUrl: string;
   readonly reasoning: AgentReasoningLevel;
@@ -422,6 +423,7 @@ export class WorkerManager implements WorkerControl {
         messages: initialMessages,
         lastStepTokens: undefined,
         model: provider.modelId,
+        contextModel: provider.contextModel ?? provider.modelId,
         apiKey: provider.apiKey,
         baseUrl: provider.baseUrl,
         reasoning: provider.reasoning,

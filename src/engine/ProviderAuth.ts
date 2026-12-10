@@ -3,6 +3,7 @@ import {
   defaultProviderBaseUrls,
   providerEnvKeys,
 } from "../constants/index.ts";
+import { stripModelContextTag } from "../utils/index.ts";
 
 export interface ProviderOverride {
   readonly apiKey?: string;
@@ -15,6 +16,7 @@ export interface ResolvedProvider {
   readonly provider: string;
   readonly model: string;
   readonly modelId: string;
+  readonly configuredModelId: string;
   readonly apiKey: string;
   readonly baseUrl: string;
 }
@@ -61,7 +63,14 @@ export function resolveModelAndAuth(
   const rawProvider = trimmed.slice(0, slashIndex);
   const provider =
     canonicalProviderIds[rawProvider.toLowerCase()] ?? rawProvider;
-  const model = trimmed.slice(slashIndex + 1);
+  const rawModel = trimmed.slice(slashIndex + 1);
+  const model = stripModelContextTag(rawModel);
+  if (!model) {
+    throw new Error(
+      `Invalid model format "${modelIdentifier}". Expected "provider/model_id".`,
+    );
+  }
+  const configuredModelId = `${provider}/${rawModel}`;
   const modelId = `${provider}/${model}`;
   const envPrefix = normalizeEnvPrefix(provider);
   const override =
@@ -111,6 +120,7 @@ export function resolveModelAndAuth(
     provider,
     model,
     modelId,
+    configuredModelId,
     apiKey,
     baseUrl,
   };

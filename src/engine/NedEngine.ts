@@ -363,10 +363,10 @@ export class NedEngine implements TurnDispatcher {
       providerConfig: this.providerConfig,
       compatibleBaseUrl: this.settings?.getSettings().compatible_base_url,
     });
-    this.currentModel = resolved.modelId;
-    await this.settings?.update({ model: resolved.modelId });
+    this.currentModel = resolved.configuredModelId;
+    await this.settings?.update({ model: resolved.configuredModelId });
     return {
-      model: resolved.modelId,
+      model: resolved.configuredModelId,
       provider: resolved.provider,
       baseUrl: resolved.baseUrl,
     };
@@ -410,6 +410,7 @@ export class NedEngine implements TurnDispatcher {
       messages: this.engine.messages,
       lastStepTokens: this.lastStepTokens,
       model: resolved.modelId,
+      contextModel: resolved.configuredModelId,
       apiKey: resolved.apiKey,
       baseUrl: resolved.baseUrl,
       reasoning: this.currentEffort,

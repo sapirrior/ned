@@ -17,6 +17,7 @@ const defaultChunkMaxChars = 40_000;
 
 export interface CompactMessagesInput {
   readonly model: string;
+  readonly contextModel?: string;
   readonly apiKey: string;
   readonly baseUrl: string;
   readonly messages: readonly ModelMessage[];
@@ -329,6 +330,7 @@ export interface MaybeCompactThreadOptions {
   readonly messages: readonly ModelMessage[];
   readonly lastStepTokens: number | undefined;
   readonly model: string;
+  readonly contextModel?: string;
   readonly apiKey: string;
   readonly baseUrl: string;
   readonly reasoning: AgentReasoningLevel;
@@ -360,9 +362,12 @@ export async function maybeCompactThread(
   }
 
   try {
-    const resolvedLimit = await findModelContextLimit(options.model, {
-      homeDir: options.homeDir,
-    });
+    const resolvedLimit = await findModelContextLimit(
+      options.contextModel ?? options.model,
+      {
+        homeDir: options.homeDir,
+      },
+    );
     const contextLimit = resolvedLimit ?? defaultFallbackContextTokens;
 
     const estimatedTokens =
