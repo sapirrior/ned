@@ -2,12 +2,13 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { TurnOutput } from "../../src/contracts/index.ts";
 import {
   type NedContextInfo,
   type NedEngineStatus,
   type NedSystemInfo,
   type NedTasksInfo,
-  type NedTurnCallbacks,
+  type NedTurnOptions,
   type NedTurnResult,
   type ResolvedProviderCheck,
   TurnCoordinator,
@@ -19,6 +20,13 @@ import {
   resolveTasksPath,
   TaskManager,
 } from "../../src/tasks/index.ts";
+
+function createSilentOutput(): TurnOutput {
+  return {
+    sendText: async () => [],
+    sendFile: async () => undefined,
+  };
+}
 
 class FakeTaskEngine implements TurnDispatcher {
   isBusy = false;
@@ -102,7 +110,6 @@ class FakeTaskEngine implements TurnDispatcher {
     const res = this.manualResolver;
     this.manualResolver = undefined;
     res?.({
-      text: "ok",
       finishReason: reason,
       usage: undefined,
       savedToHistory: true,
@@ -111,7 +118,7 @@ class FakeTaskEngine implements TurnDispatcher {
 
   async runTurn(
     userPrompt: string,
-    _callbacks?: ((text: string) => Promise<void> | void) | NedTurnCallbacks,
+    _options: NedTurnOptions,
   ): Promise<NedTurnResult> {
     this.prompts.push(userPrompt);
     if (this.holdTurn) {
@@ -121,7 +128,6 @@ class FakeTaskEngine implements TurnDispatcher {
       });
     }
     return {
-      text: "done",
       finishReason: this.nextFinishReason,
       usage: undefined,
       savedToHistory: true,
@@ -240,7 +246,7 @@ describe("TaskManager", () => {
     const manager = new TaskManager({
       store,
       coordinator,
-      getTurnCallbacks: () => ({}),
+      getOutput: () => createSilentOutput(),
       pollIntervalMs: 60_000,
     });
 
@@ -271,7 +277,7 @@ describe("TaskManager", () => {
     const manager = new TaskManager({
       store,
       coordinator,
-      getTurnCallbacks: () => ({}),
+      getOutput: () => createSilentOutput(),
       pollIntervalMs: 60_000,
     });
 
@@ -279,8 +285,8 @@ describe("TaskManager", () => {
     // Simulate an active owner turn
     const ownerTurn = coordinator.submitOwnerMessage({
       prompt: "busy",
-      messageId: "m1",
-      callbacks: {},
+      messageRef: "m1",
+      output: createSilentOutput(),
     });
     expect(await manager.tick(now + 5000)).toBe(false);
     expect(store.list()).toHaveLength(1);
@@ -320,7 +326,7 @@ describe("TaskManager", () => {
     const manager = new TaskManager({
       store,
       coordinator,
-      getTurnCallbacks: () => ({}),
+      getOutput: () => createSilentOutput(),
       minimumIntervalMinutes: 30,
     });
 

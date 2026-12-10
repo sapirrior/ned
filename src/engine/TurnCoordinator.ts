@@ -1,4 +1,5 @@
 import type { AgentReasoningLevel } from "@amaranthic/hernex";
+import type { TurnOutput } from "../contracts/index.ts";
 import type { HistorySource } from "../history/index.ts";
 import { logger } from "../utils/index.ts";
 import { formatInjectedContextXml } from "../prompts/index.ts";
@@ -7,10 +8,9 @@ import type {
   NedEngineStatus,
   NedSystemInfo,
   NedTasksInfo,
-  NedTurnCallbacks,
+  NedTurnOptions,
   NedTurnResult,
   ResolvedProviderCheck,
-  SentMessageChunk,
   TurnDispatcher,
 } from "./NedEngine.ts";
 import {
@@ -140,17 +140,15 @@ export class TurnCoordinator implements TurnDispatcher {
     this.engine.abort(reason);
   }
 
+  canAcceptOwnerInput(): boolean {
+    return (
+      this.currentPhase === "idle" || this.currentPhase === "tool_executing"
+    );
+  }
+
   async runTurn(
     userPrompt: string,
-    callbacksOrOnMessage?:
-      | ((
-          text: string,
-        ) =>
-          | Promise<readonly SentMessageChunk[] | string | void>
-          | readonly SentMessageChunk[]
-          | string
-          | void)
-      | NedTurnCallbacks,
+    options: NedTurnOptions,
     trigger: TurnTrigger = "owner_message",
     historySource: HistorySource = "turn",
   ): Promise<NedTurnResult> {
@@ -167,13 +165,8 @@ export class TurnCoordinator implements TurnDispatcher {
     this.currentTurnId = crypto.randomUUID();
     this.currentToolCallId = null;
 
-    const baseCallbacks: NedTurnCallbacks =
-      typeof callbacksOrOnMessage === "function"
-        ? { onMessage: callbacksOrOnMessage }
-        : (callbacksOrOnMessage ?? {});
-
-    const wiredCallbacks: NedTurnCallbacks = {
-      ...baseCallbacks,
+    const wiredOptions: NedTurnOptions = {
+      ...options,
       historySource,
       onToolStarted: (callId) => {
         if (!this.shuttingDown) {
@@ -181,7 +174,7 @@ export class TurnCoordinator implements TurnDispatcher {
           this.currentToolCallId = callId;
           this.inbox.openWindow(callId);
         }
-        baseCallbacks.onToolStarted?.(callId);
+        options.onToolStarted?.(callId);
       },
       onDrainPostToolContext: () => {
         const items = this.inbox.drainAndClose();
@@ -201,12 +194,12 @@ export class TurnCoordinator implements TurnDispatcher {
         if (!this.shuttingDown && this.currentPhase === "tool_executing") {
           this.currentPhase = "model_streaming_or_thinking";
         }
-        baseCallbacks.onToolFinished?.(callId);
+        options.onToolFinished?.(callId);
       },
     };
 
     try {
-      const result = await this.engine.runTurn(userPrompt, wiredCallbacks);
+      const result = await this.engine.runTurn(userPrompt, wiredOptions);
       this.currentPhase = this.shuttingDown ? "shutting_down" : "finishing";
       return result;
     } finally {
@@ -220,8 +213,8 @@ export class TurnCoordinator implements TurnDispatcher {
 
   async submitOwnerMessage(options: {
     readonly prompt: string;
-    readonly messageId: string;
-    readonly callbacks: NedTurnCallbacks;
+    readonly messageRef: string;
+    readonly output: TurnOutput;
   }): Promise<SubmitContextOutcome> {
     if (this.shuttingDown || this.currentPhase === "shutting_down") {
       return { action: "ignored", reason: "shutting_down" };
@@ -231,8 +224,8 @@ export class TurnCoordinator implements TurnDispatcher {
       const result = await this.runTurn(
         options.prompt,
         {
-          ...options.callbacks,
-          userDiscordMessageId: options.messageId,
+          output: options.output,
+          messageRef: options.messageRef,
         },
         "owner_message",
         "turn",
@@ -242,14 +235,14 @@ export class TurnCoordinator implements TurnDispatcher {
 
     if (this.currentPhase === "tool_executing") {
       const submitted = this.inbox.submit({
-        messageId: options.messageId,
+        messageRef: options.messageRef,
         text: options.prompt,
       });
       if (submitted.accepted) {
         return { action: "injected" };
       }
       logger.warn(
-        `Rejected active-turn owner message (${options.messageId}): ${submitted.reason}`,
+        `Rejected active-turn owner message (${options.messageRef}): ${submitted.reason}`,
       );
       return { action: "rejected", reason: submitted.reason };
     }

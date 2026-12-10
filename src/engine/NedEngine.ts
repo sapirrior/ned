@@ -11,6 +11,7 @@ import {
 } from "@amaranthic/hernex";
 import {
   defaultEffort,
+  defaultFallbackContextTokens,
   defaultMaxTasks,
   defaultMemoryCharLimit,
   defaultModel,
@@ -20,6 +21,7 @@ import {
   defaultWorkspaceMaxWriteBytes,
   resolveHomeDir,
 } from "../constants/index.ts";
+import type { TurnOutput } from "../contracts/index.ts";
 import {
   createHistoryStore,
   type HistoryEntryInput,
@@ -38,13 +40,12 @@ import {
   type SettingsStore,
 } from "../settings/index.ts";
 import type { TaskRecord, TaskStore } from "../tasks/index.ts";
-import {
-  type ArtifactSender,
-  ensureMemoryFiles,
-  readAllMemories,
-} from "../tools/index.ts";
+import { ensureMemoryFiles, readAllMemories } from "../tools/index.ts";
 import { WorkspaceService } from "../workspace/index.ts";
-import { createNedToolRegistry } from "./NedToolRegistry.ts";
+import {
+  createNedToolRegistry,
+  type NedToolProvider,
+} from "./NedToolRegistry.ts";
 import type { PendingContextItem } from "./PendingContextInbox.ts";
 import {
   type ProviderConfigMap,
@@ -66,6 +67,7 @@ export interface NedEngineOptions {
   readonly threadStore?: FileThreadStore;
   readonly taskStore?: TaskStore;
   readonly workspaceService?: WorkspaceService;
+  readonly extraToolProviders?: readonly NedToolProvider[];
   readonly initialMessages?: readonly ModelMessage[];
   readonly initialTurnCount?: number;
 }
@@ -86,7 +88,6 @@ export interface ResolvedProviderCheck {
 }
 
 export interface NedTurnResult {
-  readonly text: string;
   readonly finishReason: TurnFinishReason;
   readonly usage: StepTokenUsage | undefined;
   readonly savedToHistory: boolean;
@@ -97,22 +98,10 @@ export interface PostToolContextDrain {
   readonly additionalContext: string;
 }
 
-export interface SentMessageChunk {
-  readonly id: string;
-  readonly text: string;
-}
-
-export interface NedTurnCallbacks {
-  readonly userDiscordMessageId?: string;
+export interface NedTurnOptions {
+  readonly output: TurnOutput;
+  readonly messageRef?: string;
   readonly historySource?: HistorySource;
-  readonly onMessage?: (
-    text: string,
-  ) =>
-    | Promise<readonly SentMessageChunk[] | string | void>
-    | readonly SentMessageChunk[]
-    | string
-    | void;
-  readonly onArtifact?: ArtifactSender;
   readonly onToolStarted?: (callId: string) => void;
   readonly onToolFinished?: (callId: string) => void;
   readonly onDrainPostToolContext?: () => PostToolContextDrain | undefined;
@@ -176,18 +165,7 @@ export interface TurnDispatcher {
   setEffort(effort: AgentReasoningLevel): Promise<void>;
   resetChat(): Promise<void>;
   abort(reason?: string): void;
-  runTurn(
-    userPrompt: string,
-    callbacksOrOnMessage?:
-      | ((
-          text: string,
-        ) =>
-          | Promise<readonly SentMessageChunk[] | string | void>
-          | readonly SentMessageChunk[]
-          | string
-          | void)
-      | NedTurnCallbacks,
-  ): Promise<NedTurnResult>;
+  runTurn(userPrompt: string, options: NedTurnOptions): Promise<NedTurnResult>;
 }
 
 export const mainThreadId = "main";
@@ -217,7 +195,7 @@ export class NedEngine implements TurnDispatcher {
   private lastStepTokens: number | undefined;
   private running = false;
   private activeTurnPromise: Promise<unknown> | undefined;
-  private activeArtifactSender: ArtifactSender | undefined;
+  private activeOutput: TurnOutput | undefined;
   private activePostToolDrainer:
     (() => PostToolContextDrain | undefined) | undefined;
   private pendingInjectedHistoryItems: readonly PendingContextItem[] = [];
@@ -253,17 +231,20 @@ export class NedEngine implements TurnDispatcher {
     this.currentModel = options.model ?? persisted?.model ?? defaultModel;
     this.currentEffort = options.effort ?? persisted?.effort ?? defaultEffort;
 
-    this.tools = createNedToolRegistry({
-      homeDir: this.homeDir,
-      memoryLimit: this.memoryLimit,
-      userLimit: this.userLimit,
-      maxUploadBytes: persisted?.workspace_max_upload_bytes,
-      minimumTaskIntervalMinutes: persisted?.task_minimum_interval_minutes,
-      historyStore: this.history,
-      taskStore: options.taskStore,
-      workspaceService: this.workspace,
-      getArtifactSender: () => this.activeArtifactSender,
-    });
+    this.tools = createNedToolRegistry(
+      {
+        homeDir: this.homeDir,
+        memoryLimit: this.memoryLimit,
+        userLimit: this.userLimit,
+        maxUploadBytes: persisted?.workspace_max_upload_bytes,
+        minimumTaskIntervalMinutes: persisted?.task_minimum_interval_minutes,
+        historyStore: this.history,
+        taskStore: options.taskStore,
+        workspaceService: this.workspace,
+        getActiveOutput: () => this.activeOutput,
+      },
+      options.extraToolProviders,
+    );
 
     this.engine = this.createAgentEngine(
       options.initialMessages,
@@ -426,10 +407,10 @@ export class NedEngine implements TurnDispatcher {
     if (this.engine.messages.length === 0) return;
 
     try {
-      const contextLimit = await findModelContextLimit(resolved.modelId, {
+      const resolvedLimit = await findModelContextLimit(resolved.modelId, {
         homeDir: this.homeDir,
       });
-      if (!contextLimit) return;
+      const contextLimit = resolvedLimit ?? defaultFallbackContextTokens;
 
       const estimatedTokens = this.getCurrentContextTokens(userPrompt);
       const thresholdTokens = Math.floor(
@@ -649,24 +630,11 @@ export class NedEngine implements TurnDispatcher {
 
   async runTurn(
     userPrompt: string,
-    callbacksOrOnMessage?:
-      | ((
-          text: string,
-        ) =>
-          | Promise<readonly SentMessageChunk[] | string | void>
-          | readonly SentMessageChunk[]
-          | string
-          | void)
-      | NedTurnCallbacks,
+    options: NedTurnOptions,
   ): Promise<NedTurnResult> {
     if (this.running) {
       throw new Error("Agent loop is already running.");
     }
-
-    const callbacks: NedTurnCallbacks =
-      typeof callbacksOrOnMessage === "function"
-        ? { onMessage: callbacksOrOnMessage }
-        : (callbacksOrOnMessage ?? {});
 
     const resolved = resolveModelAndAuth(this.currentModel, {
       providerConfig: this.providerConfig,
@@ -674,11 +642,10 @@ export class NedEngine implements TurnDispatcher {
     });
 
     this.running = true;
-    this.activeArtifactSender = callbacks.onArtifact;
-    this.activePostToolDrainer = callbacks.onDrainPostToolContext;
+    this.activeOutput = options.output;
+    this.activePostToolDrainer = options.onDrainPostToolContext;
     this.pendingInjectedHistoryItems = [];
     const executeTurn = (async (): Promise<NedTurnResult> => {
-      let assistantText = "";
       let pendingText = "";
       let finishReason: TurnFinishReason = "error";
       let usage: StepTokenUsage | undefined;
@@ -687,8 +654,8 @@ export class NedEngine implements TurnDispatcher {
         {
           role: "user",
           content: userPrompt,
-          messageRef: callbacks.userDiscordMessageId ?? null,
-          source: callbacks.historySource ?? "turn",
+          messageRef: options.messageRef ?? null,
+          source: options.historySource ?? "turn",
         },
       ];
 
@@ -699,26 +666,16 @@ export class NedEngine implements TurnDispatcher {
         }
         const chunk = pendingText;
         pendingText = "";
-        if (callbacks.onMessage) {
-          const sent = await callbacks.onMessage(chunk);
-          if (Array.isArray(sent) && sent.length > 0) {
-            for (const item of sent) {
-              turnEntries.push({
-                role: "assistant",
-                content: item.text,
-                messageRef: item.id,
-              });
-            }
-            return;
-          }
-          if (typeof sent === "string" && sent.trim()) {
+        const sent = await options.output.sendText(chunk);
+        if (sent.length > 0) {
+          for (const item of sent) {
             turnEntries.push({
               role: "assistant",
-              content: chunk,
-              messageRef: sent.trim(),
+              content: item.text,
+              messageRef: item.ref,
             });
-            return;
           }
+          return;
         }
         turnEntries.push({
           role: "assistant",
@@ -738,7 +695,6 @@ export class NedEngine implements TurnDispatcher {
           reasoning: this.currentEffort,
         })) {
           if (event.type === "tokenDelta") {
-            assistantText += event.text;
             pendingText += event.text;
             continue;
           }
@@ -763,7 +719,7 @@ export class NedEngine implements TurnDispatcher {
               subsystem: "tool",
               callId: event.callId,
             });
-            callbacks.onToolStarted?.(event.callId);
+            options.onToolStarted?.(event.callId);
           } else if (event.type === "toolExecutionFinished") {
             logger.info(`Tool finished: ${event.toolName}`, {
               subsystem: "tool",
@@ -785,13 +741,13 @@ export class NedEngine implements TurnDispatcher {
                 turnEntries.push({
                   role: "user",
                   content: item.text,
-                  messageRef: item.messageId,
+                  messageRef: item.messageRef,
                   source: "tool_context",
                 });
               }
               this.pendingInjectedHistoryItems = [];
             }
-            callbacks.onToolFinished?.(event.callId);
+            options.onToolFinished?.(event.callId);
           } else if (event.type === "stepFinished" && event.usage) {
             const stepTokens =
               event.usage.promptTokens + event.usage.completionTokens ||
@@ -833,13 +789,12 @@ export class NedEngine implements TurnDispatcher {
         }
 
         return {
-          text: assistantText,
           finishReason,
           usage,
           savedToHistory,
         };
       } finally {
-        this.activeArtifactSender = undefined;
+        this.activeOutput = undefined;
         this.activePostToolDrainer = undefined;
         this.pendingInjectedHistoryItems = [];
         this.activeTurnPromise = undefined;

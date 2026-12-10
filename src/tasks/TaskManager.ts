@@ -3,7 +3,8 @@ import {
   defaultTaskMinimumIntervalMinutes,
   defaultTaskPollIntervalMs,
 } from "../constants/index.ts";
-import type { NedTurnCallbacks, TurnCoordinator } from "../engine/index.ts";
+import type { TurnOutput } from "../contracts/index.ts";
+import type { TurnCoordinator } from "../engine/index.ts";
 import { logger } from "../utils/index.ts";
 import {
   parseStrictUtcIso,
@@ -14,7 +15,7 @@ import {
 export interface TaskManagerOptions {
   readonly store: TaskStore;
   readonly coordinator: TurnCoordinator;
-  readonly getTurnCallbacks: () => NedTurnCallbacks | undefined;
+  readonly getOutput: () => TurnOutput | undefined;
   readonly pollIntervalMs?: number;
   readonly minimumIntervalMinutes?: number;
 }
@@ -43,7 +44,7 @@ export function computeNextRecurringUtc(
 export class TaskManager {
   private readonly store: TaskStore;
   private readonly coordinator: TurnCoordinator;
-  private readonly getTurnCallbacks: () => NedTurnCallbacks | undefined;
+  private readonly getOutput: () => TurnOutput | undefined;
   private readonly pollIntervalMs: number;
   private readonly minimumIntervalMinutes: number;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -54,7 +55,7 @@ export class TaskManager {
   constructor(options: TaskManagerOptions) {
     this.store = options.store;
     this.coordinator = options.coordinator;
-    this.getTurnCallbacks = options.getTurnCallbacks;
+    this.getOutput = options.getOutput;
     this.pollIntervalMs = options.pollIntervalMs ?? defaultTaskPollIntervalMs;
     this.minimumIntervalMinutes = Math.max(
       30,
@@ -113,8 +114,8 @@ export class TaskManager {
       return false;
     }
 
-    const callbacks = this.getTurnCallbacks();
-    if (!callbacks) {
+    const output = this.getOutput();
+    if (!output) {
       return false;
     }
 
@@ -137,7 +138,7 @@ export class TaskManager {
         return false;
       }
 
-      await this.executeTask(nextTask, callbacks);
+      await this.executeTask(nextTask, output);
       return true;
     } finally {
       this.tickInFlight = false;
@@ -146,7 +147,7 @@ export class TaskManager {
 
   private async executeTask(
     task: TaskRecord,
-    callbacks: NedTurnCallbacks,
+    output: TurnOutput,
   ): Promise<void> {
     logger.info("Dispatching scheduled task", {
       subsystem: "tasks",
@@ -159,7 +160,7 @@ export class TaskManager {
     try {
       const result = await this.coordinator.runTurn(
         prompt,
-        callbacks,
+        { output },
         "scheduled_task",
         "task",
       );

@@ -38,13 +38,13 @@ export function formatInjectedContextXml(
   if (items.length === 0) return "";
   return items
     .map((item) => {
-      const messageId = escapeXmlText(item.messageId);
+      const messageRef = escapeXmlText(item.messageRef);
       const receivedAt = escapeXmlText(item.receivedAtUtc);
       const body = escapeXmlText(item.text);
 
       return [
-        `<context source="discord_owner_message">`,
-        `  <owner_message message_id="${messageId}" received_at_utc="${receivedAt}">`,
+        `<context source="owner_message">`,
+        `  <owner_message message_ref="${messageRef}" received_at_utc="${receivedAt}">`,
         `    ${body}`,
         `  </owner_message>`,
         `</context>`,

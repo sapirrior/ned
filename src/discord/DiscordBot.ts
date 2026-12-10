@@ -15,7 +15,8 @@ import {
   defaultCommandPrefix,
   resolveDiscordToken,
 } from "../constants/index.ts";
-import type { NedTurnCallbacks, TurnCoordinator } from "../engine/index.ts";
+import type { TurnOutput } from "../contracts/index.ts";
+import type { TurnCoordinator } from "../engine/index.ts";
 import { logger } from "../utils/index.ts";
 import {
   formatOwnerMessageWithUploads,
@@ -146,11 +147,11 @@ export class NedDiscordBot {
     }
   }
 
-  getOwnerDmTurnCallbacks(): NedTurnCallbacks | undefined {
+  getOwnerDmTurnOutput(): TurnOutput | undefined {
     if (!this.client.isReady() || !this.ownerDmChannel) {
       return undefined;
     }
-    return this.createTurnCallbacks(this.ownerDmChannel);
+    return this.createTurnOutput(this.ownerDmChannel);
   }
 
   private async onMessage(message: Message): Promise<void> {
@@ -249,8 +250,8 @@ export class NedDiscordBot {
     try {
       await this.coordinator.submitOwnerMessage({
         prompt,
-        messageId: message.id,
-        callbacks: this.createTurnCallbacks(dmChannel),
+        messageRef: message.id,
+        output: this.createTurnOutput(dmChannel),
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -270,25 +271,28 @@ export class NedDiscordBot {
     }, 8000);
   }
 
-  private createTurnCallbacks(
+  private createTurnOutput(
     dmChannel: DMChannel | PartialDMChannel,
-  ): NedTurnCallbacks {
+  ): TurnOutput {
     const queue = new OutboundTurnQueue();
     return {
-      onMessage: async (text) => {
-        return await queue.enqueue(() => this.sender.sendText(dmChannel, text));
+      sendText: async (text) => {
+        const sent = await queue.enqueue(() =>
+          this.sender.sendText(dmChannel, text),
+        );
+        return sent.map((item) => ({ ref: item.id, text: item.text }));
       },
-      onArtifact: async ({ filePath, filename, caption }) => {
-        return await queue.enqueue(async () => {
+      sendFile: async ({ filePath, filename, caption }) => {
+        const messageId = await queue.enqueue(async () => {
           const attachment = new AttachmentBuilder(filePath, {
             name: filename,
           });
-          const messageId = await this.sender.sendAttachment(dmChannel, {
+          return await this.sender.sendAttachment(dmChannel, {
             content: caption || undefined,
             files: [attachment],
           });
-          return { messageId };
         });
+        return messageId ? { ref: messageId, text: caption ?? "" } : undefined;
       },
     };
   }

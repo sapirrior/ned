@@ -91,7 +91,7 @@ export class Application {
     this.taskManager = new TaskManager({
       store: this.taskStore,
       coordinator: this.coordinator,
-      getTurnCallbacks: () => this.bot?.getOwnerDmTurnCallbacks(),
+      getOutput: () => this.bot?.getOwnerDmTurnOutput(),
       pollIntervalMs: settings.task_poll_interval_ms,
       minimumIntervalMinutes: settings.task_minimum_interval_minutes,
     });

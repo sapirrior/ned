@@ -5,7 +5,7 @@ import {
 } from "../constants/index.ts";
 
 export interface PendingContextItem {
-  readonly messageId: string;
+  readonly messageRef: string;
   readonly text: string;
   readonly receivedAtUtc: string;
 }
@@ -87,7 +87,7 @@ export class PendingContextInbox {
     const nowMs = Date.now();
     this.pruneSeenKeys(nowMs);
 
-    const dedupKey = item.dedupKey ?? `message:${item.messageId}`;
+    const dedupKey = item.dedupKey ?? `message:${item.messageRef}`;
 
     if (this.seenKeys.has(dedupKey)) {
       return { accepted: false, reason: "duplicate" };
@@ -105,7 +105,7 @@ export class PendingContextInbox {
     this.seenKeys.set(dedupKey, nowMs);
     this.totalChars += truncated.length;
     this.items.push({
-      messageId: item.messageId,
+      messageRef: item.messageRef,
       text: truncated,
       receivedAtUtc: item.receivedAtUtc ?? new Date(nowMs).toISOString(),
     });

@@ -183,12 +183,20 @@ describe("Auto-compaction & Compactor workflow", () => {
     });
     enginesToClose.push(engine);
 
-    const turn1 = await engine.runTurn("Remember code word PHOENIX-99.");
+    const silentOutput = {
+      sendText: async () => [],
+      sendFile: async () => undefined,
+    };
+    const turn1 = await engine.runTurn("Remember code word PHOENIX-99.", {
+      output: silentOutput,
+    });
     expect(turn1.finishReason).toBe("completed");
     expect(requests.filter((r) => r.isCompactor)).toHaveLength(0);
 
     // Next turn sees 155,200 tokens from stepFinished (>= 150,000 = 75% of 200,000) -> auto-compacts first!
-    const turn2 = await engine.runTurn("What was our active project?");
+    const turn2 = await engine.runTurn("What was our active project?", {
+      output: silentOutput,
+    });
     expect(turn2.finishReason).toBe("completed");
 
     const compactorCalls = requests.filter((r) => r.isCompactor);
@@ -274,8 +282,12 @@ describe("Auto-compaction & Compactor workflow", () => {
     });
     enginesToClose.push(engine);
 
-    await engine.runTurn("Turn 1 message");
-    await engine.runTurn("Turn 2 message");
+    const silentOutput = {
+      sendText: async () => [],
+      sendFile: async () => undefined,
+    };
+    await engine.runTurn("Turn 1 message", { output: silentOutput });
+    await engine.runTurn("Turn 2 message", { output: silentOutput });
 
     expect(requests.filter((r) => r.isCompactor)).toHaveLength(0);
     expect((await engine.getContextInfo()).totalMessages).toBe(4);
@@ -321,12 +333,25 @@ describe("Auto-compaction & Compactor workflow", () => {
     });
     enginesToClose.push(engine);
 
-    await engine.runTurn("Turn 1");
-    const turn2 = await engine.runTurn("Turn 2");
+    const collected: string[] = [];
+    const silentOutput = {
+      sendText: async () => [],
+      sendFile: async () => undefined,
+    };
+    const collectingOutput = {
+      sendText: async (text: string) => {
+        collected.push(text);
+        return [{ ref: `msg-${collected.length}`, text }];
+      },
+      sendFile: async () => undefined,
+    };
+
+    await engine.runTurn("Turn 1", { output: silentOutput });
+    const turn2 = await engine.runTurn("Turn 2", { output: collectingOutput });
 
     expect(compactorAttempts).toBe(3);
     expect(turn2.finishReason).toBe("completed");
-    expect(turn2.text).toBe("Main turn still succeeded");
+    expect(collected.join("")).toBe("Main turn still succeeded");
     // Thread was NOT wiped or replaced
     expect((await engine.getContextInfo()).totalMessages).toBe(4);
   });

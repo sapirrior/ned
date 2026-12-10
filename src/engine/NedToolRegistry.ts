@@ -1,13 +1,14 @@
 import {
+  type AgentTool,
   createWebFetchTool,
   createWebSearchTool,
   ToolRegistry,
 } from "@amaranthic/hernex";
+import type { TurnOutput } from "../contracts/index.ts";
 import type { HistoryStore } from "../history/index.ts";
 import type { TaskStore } from "../tasks/index.ts";
 import {
   type ArtifactPayload,
-  type ArtifactSender,
   createArtifactTool,
   createHistoryTool,
   createMemoryTool,
@@ -17,7 +18,7 @@ import {
 } from "../tools/index.ts";
 import type { WorkspaceService } from "../workspace/index.ts";
 
-export interface NedToolRegistryDependencies {
+export interface NedToolContext {
   readonly homeDir: string;
   readonly memoryLimit: number;
   readonly userLimit: number;
@@ -26,54 +27,64 @@ export interface NedToolRegistryDependencies {
   readonly historyStore?: HistoryStore;
   readonly taskStore?: TaskStore;
   readonly workspaceService: WorkspaceService;
-  readonly getArtifactSender: () => ArtifactSender | undefined;
+  readonly getActiveOutput: () => TurnOutput | undefined;
 }
 
+export type NedToolProvider = (ctx: NedToolContext) => readonly AgentTool[];
+
+const coreToolProviders: readonly NedToolProvider[] = [
+  () => [createWebSearchTool(), createWebFetchTool()],
+  (ctx) => [
+    createMemoryTool({
+      homeDir: ctx.homeDir,
+      memoryLimit: ctx.memoryLimit,
+      userLimit: ctx.userLimit,
+    }),
+  ],
+  (ctx) => (ctx.historyStore ? [createHistoryTool(ctx.historyStore)] : []),
+  () => [createTimeTool()],
+  (ctx) =>
+    ctx.taskStore
+      ? [
+          createTaskTool({
+            store: ctx.taskStore,
+            minimumIntervalMinutes: ctx.minimumTaskIntervalMinutes,
+          }),
+        ]
+      : [],
+  (ctx) => [createWorkspaceTool(ctx.workspaceService)],
+  (ctx) => [
+    createArtifactTool({
+      workspace: ctx.workspaceService,
+      maxBytes: ctx.maxUploadBytes,
+      onSend: async (artifact: ArtifactPayload) => {
+        const output = ctx.getActiveOutput();
+        if (!output) {
+          throw new Error("No active artifact sender for this turn.");
+        }
+        const sent = await output.sendFile({
+          filePath: artifact.filePath,
+          filename: artifact.filename,
+          bytes: artifact.bytes,
+          caption: artifact.caption,
+        });
+        return { messageId: sent?.ref };
+      },
+    }),
+  ],
+];
+
 export function createNedToolRegistry(
-  deps: NedToolRegistryDependencies,
+  ctx: NedToolContext,
+  extraProviders: readonly NedToolProvider[] = [],
 ): ToolRegistry {
   const registry = new ToolRegistry({ includeDefaults: false });
 
-  registry.register(createWebSearchTool());
-  registry.register(createWebFetchTool());
-  registry.register(
-    createMemoryTool({
-      homeDir: deps.homeDir,
-      memoryLimit: deps.memoryLimit,
-      userLimit: deps.userLimit,
-    }),
-  );
-
-  if (deps.historyStore) {
-    registry.register(createHistoryTool(deps.historyStore));
+  for (const provider of [...coreToolProviders, ...extraProviders]) {
+    for (const tool of provider(ctx)) {
+      registry.register(tool);
+    }
   }
-
-  registry.register(createTimeTool());
-
-  if (deps.taskStore) {
-    registry.register(
-      createTaskTool({
-        store: deps.taskStore,
-        minimumIntervalMinutes: deps.minimumTaskIntervalMinutes,
-      }),
-    );
-  }
-
-  registry.register(createWorkspaceTool(deps.workspaceService));
-
-  registry.register(
-    createArtifactTool({
-      workspace: deps.workspaceService,
-      maxBytes: deps.maxUploadBytes,
-      onSend: async (artifact: ArtifactPayload) => {
-        const sender = deps.getArtifactSender();
-        if (!sender) {
-          throw new Error("No active artifact sender for this turn.");
-        }
-        return await sender(artifact);
-      },
-    }),
-  );
 
   return registry;
 }

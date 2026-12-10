@@ -1,5 +1,5 @@
 export { createNedToolRegistry } from "./NedToolRegistry.ts";
-export type { NedToolRegistryDependencies } from "./NedToolRegistry.ts";
+export type { NedToolContext, NedToolProvider } from "./NedToolRegistry.ts";
 export {
   createNedEngine,
   mainThreadId,
@@ -12,11 +12,10 @@ export type {
   NedEngineStatus,
   NedSystemInfo,
   NedTasksInfo,
-  NedTurnCallbacks,
+  NedTurnOptions,
   NedTurnResult,
   PostToolContextDrain,
   ResolvedProviderCheck,
-  SentMessageChunk,
   TurnDispatcher,
 } from "./NedEngine.ts";
 export {
