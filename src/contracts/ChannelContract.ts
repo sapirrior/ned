@@ -1,0 +1,84 @@
+import type { OutboundFile, TurnOutput } from "./TurnContract.ts";
+
+export interface ChannelLimits {
+  /** Largest file this channel can deliver. Used to refuse oversize exports before building them. */
+  readonly maxFileBytes: number;
+}
+
+export interface InboundAttachment {
+  readonly name: string;
+  readonly mimeType?: string;
+  readonly sizeBytes: number;
+  /**
+   * Channel-owned transport: authentication, host allowlists, redirect policy.
+   * Must return a streaming Response. Core enforces size caps while streaming to disk.
+   */
+  open(signal: AbortSignal): Promise<Response>;
+}
+
+/** Already authenticated as the owner by the adapter. Core never re-checks identity. */
+export interface InboundMessage {
+  /** Opaque, unique per message. Used only for dedup and history. */
+  readonly messageRef: string;
+  readonly text: string;
+  readonly attachments: readonly InboundAttachment[];
+}
+
+export interface InboundOutcome {
+  readonly action: "started" | "injected" | "ignored" | "rejected";
+  readonly reason?: string;
+}
+
+export interface ParsedCommand {
+  readonly name: string;
+  readonly arg: string;
+}
+
+export interface ReplyCardField {
+  readonly name: string;
+  readonly value: string;
+  readonly inline?: boolean;
+}
+
+/** Neutral rich reply. Adapters render it natively or fall back to `CommandReply.text`. */
+export interface ReplyCard {
+  readonly title: string;
+  readonly description?: string;
+  readonly fields: readonly ReplyCardField[];
+  readonly footer?: string;
+}
+
+export interface CommandReply {
+  /** Always present: plain-text fallback. */
+  readonly text: string;
+  readonly card?: ReplyCard;
+  /** A file on disk. If `deleteAfterSend`, the adapter removes it once sent or failed. */
+  readonly file?: OutboundFile & { readonly deleteAfterSend?: boolean };
+}
+
+/** What the core exposes to a channel adapter. */
+export interface ChannelHost {
+  isIdle(): boolean;
+  acceptsOwnerInput(): boolean;
+  submitOwnerMessage(
+    message: InboundMessage,
+    output: TurnOutput,
+  ): Promise<InboundOutcome>;
+  parseCommand(text: string, prefix: string): ParsedCommand | undefined;
+  /** `undefined` means "ignored" (for example, engine busy). */
+  runCommand(
+    command: ParsedCommand,
+    limits: ChannelLimits,
+  ): Promise<CommandReply | undefined>;
+}
+
+/** What a channel implements. */
+export interface ChannelAdapter {
+  readonly id: string;
+  readonly limits: ChannelLimits;
+  /** Resolves once the channel can deliver proactive output (connected and ready). */
+  start(host: ChannelHost): Promise<void>;
+  stop(): Promise<void>;
+  /** Output toward the owner for turns not triggered by an inbound message. `undefined` if not deliverable right now. */
+  openOwnerOutput(): TurnOutput | undefined;
+}
