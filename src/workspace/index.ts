@@ -15,6 +15,7 @@ export {
   WorkspaceService,
 } from "./WorkspaceService.ts";
 export type {
+  WorkspaceBinaryReadResult,
   WorkspaceEntry,
   WorkspaceListResult,
   WorkspaceReadResult,

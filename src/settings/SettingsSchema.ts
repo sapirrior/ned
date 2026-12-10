@@ -5,6 +5,7 @@ import {
   defaultMaxActiveWorkers,
   defaultMaxTasks,
   defaultMaxWorkers,
+  defaultMediaModel,
   defaultMemoryCharLimit,
   defaultModel,
   defaultPendingContextMaxChars,
@@ -39,6 +40,11 @@ export const nedSettingsSchema = z
   .object({
     schema_version: z.literal(defaultSchemaVersion),
     model: z.string().trim().min(1, "model must not be empty"),
+    media_model: z
+      .string()
+      .trim()
+      .min(1, "media_model must not be empty")
+      .default(defaultMediaModel),
     effort: z.enum(reasoningTuple),
     channels: z.record(z.string(), z.unknown()),
     memory_char_limit: z.number().int().positive().max(100_000),
@@ -81,6 +87,7 @@ export function createDefaultSettings(): NedSettings {
   return {
     schema_version: defaultSchemaVersion,
     model: defaultModel,
+    media_model: defaultMediaModel,
     effort: defaultEffort,
     channels: {},
     memory_char_limit: defaultMemoryCharLimit,

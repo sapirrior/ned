@@ -5,6 +5,7 @@ export {
   defaultMaxActiveWorkers,
   defaultMaxTasks,
   defaultMaxWorkers,
+  defaultMediaModel,
   defaultMemoryCharLimit,
   defaultModel,
   defaultPendingContextMaxChars,

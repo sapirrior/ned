@@ -13,6 +13,7 @@ import {
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import {
   defaultWorkspaceMaxReadBytes,
+  defaultWorkspaceMaxUploadBytes,
   defaultWorkspaceMaxWriteBytes,
 } from "../constants/index.ts";
 
@@ -42,6 +43,12 @@ export interface WorkspaceReadResult {
   readonly bytesRead: number;
   readonly totalBytes: number;
   readonly truncated: boolean;
+}
+
+export interface WorkspaceBinaryReadResult {
+  readonly path: string;
+  readonly data: Uint8Array;
+  readonly bytes: number;
 }
 
 export interface WorkspaceWriteResult {
@@ -318,6 +325,46 @@ export class WorkspaceService {
         bytesRead,
         totalBytes,
         truncated,
+      };
+    } finally {
+      await handle.close();
+    }
+  }
+
+  async readBinary(
+    rawPath: string,
+    maxBytes = defaultWorkspaceMaxUploadBytes,
+  ): Promise<WorkspaceBinaryReadResult> {
+    const { normalizedRel, absolutePath } =
+      await this.resolveContainedPath(rawPath);
+    const stats = await lstat(absolutePath);
+    if (stats.isSymbolicLink()) {
+      const realRoot = await this.getRealRoot();
+      const targetReal = await realpath(absolutePath);
+      if (!isInsideRoot(realRoot, targetReal)) {
+        throw new Error("Symlink target escapes workspace root.");
+      }
+    }
+    if (stats.isDirectory()) {
+      throw new Error(`Cannot read a directory: ${normalizedRel}`);
+    }
+    if (stats.size === 0) {
+      throw new Error(`File is empty: ${normalizedRel}`);
+    }
+    if (stats.size > maxBytes) {
+      throw new Error(
+        `File exceeds maximum size (${stats.size} > ${maxBytes} bytes): ${normalizedRel}`,
+      );
+    }
+
+    const handle = await open(absolutePath, "r");
+    try {
+      const buf = Buffer.allocUnsafe(stats.size);
+      const { bytesRead } = await handle.read(buf, 0, stats.size, 0);
+      return {
+        path: normalizedRel,
+        data: new Uint8Array(buf.subarray(0, bytesRead)),
+        bytes: bytesRead,
       };
     } finally {
       await handle.close();
