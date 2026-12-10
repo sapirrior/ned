@@ -295,7 +295,7 @@ export async function handleCommand(
     const settingsLines = [
       `Model: \`${info.model}\``,
       `Effort: \`${info.effort}\``,
-      `Prefix: \`${s?.command_prefix ?? prefix}\``,
+      `Prefix: \`${prefix}\``,
     ];
     if (s?.compatible_base_url) {
       settingsLines.push(`Compatible URL: \`${s.compatible_base_url}\``);

@@ -51,7 +51,13 @@ export class Application {
 
     this.settingsStore = await createSettingsStore({ homeDir: this.homeDir });
     const settings = this.settingsStore.getSettings();
-    const ownerId = this.masterId ?? settings.owner_id;
+    const discordChannel = settings.channels.discord as
+      { owner_id?: string; command_prefix?: string } | undefined;
+    const ownerId =
+      this.masterId ??
+      discordChannel?.owner_id ??
+      Bun.env.NED_MASTER_ID?.trim() ??
+      "";
 
     const workspaceService = new WorkspaceService({
       homeDir: this.homeDir,
@@ -114,7 +120,7 @@ export class Application {
       coordinator: this.coordinator,
       token: this.token,
       masterId: ownerId,
-      commandPrefix: settings.command_prefix,
+      commandPrefix: discordChannel?.command_prefix,
       uploadService,
       onReady: () => {
         if (!this.shuttingDown) {

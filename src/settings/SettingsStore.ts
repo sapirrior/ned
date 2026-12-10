@@ -1,9 +1,7 @@
 import { chmod, mkdir, rename, rm } from "node:fs/promises";
 import { dirname } from "node:path";
 import {
-  defaultCommandPrefix,
   defaultEffort,
-  defaultEmbedColor,
   defaultMemoryCharLimit,
   defaultModel,
   defaultSchemaVersion,
@@ -33,36 +31,16 @@ function parseOptionalPositiveInt(raw: string | undefined): number | undefined {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
 }
 
-function parseOptionalEmbedColor(raw: string | undefined): number | undefined {
-  if (!raw) return undefined;
-  const cleaned = raw.trim().replace(/^#/, "");
-  const parsed = Number.parseInt(cleaned, 16);
-  return Number.isFinite(parsed) && parsed >= 0 && parsed <= 0xffffff
-    ? parsed
-    : undefined;
-}
-
 function buildBootstrapSettings(
   env: Readonly<Record<string, string | undefined>>,
 ): NedSettings {
-  const ownerId = env.NED_MASTER_ID?.trim() || "";
-  if (!ownerId) {
-    throw new Error(
-      "Missing owner_id: settings.json does not exist and NED_MASTER_ID is not set.",
-    );
-  }
-
-  const defaults = createDefaultSettings(ownerId);
+  const defaults = createDefaultSettings();
   const compatibleBaseUrl = env.COMPATIBLE_BASE_URL?.trim();
   const candidate = {
     ...defaults,
     schema_version: defaultSchemaVersion,
-    owner_id: ownerId,
     model: env.NED_MODEL?.trim() || defaultModel,
     effort: env.NED_EFFORT?.trim() || defaultEffort,
-    command_prefix: env.NED_COMMAND_PREFIX?.trim() || defaultCommandPrefix,
-    embed_color:
-      parseOptionalEmbedColor(env.NED_EMBED_COLOR) ?? defaultEmbedColor,
     memory_char_limit:
       parseOptionalPositiveInt(env.NED_MEMORY_CHAR_LIMIT) ??
       defaultMemoryCharLimit,

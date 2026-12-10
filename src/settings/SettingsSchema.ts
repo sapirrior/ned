@@ -1,9 +1,7 @@
 import type { AgentReasoningLevel } from "@amaranthic/hernex";
 import { z } from "zod";
 import {
-  defaultCommandPrefix,
   defaultEffort,
-  defaultEmbedColor,
   defaultMaxTasks,
   defaultMemoryCharLimit,
   defaultModel,
@@ -37,18 +35,9 @@ const httpUrlSchema = z
 export const nedSettingsSchema = z
   .object({
     schema_version: z.literal(defaultSchemaVersion),
-    owner_id: z
-      .string()
-      .trim()
-      .regex(/^\d{15,22}$/, "owner_id must be a valid Discord user snowflake"),
     model: z.string().trim().min(1, "model must not be empty"),
     effort: z.enum(reasoningTuple),
-    command_prefix: z
-      .string()
-      .trim()
-      .min(1, "command_prefix must not be empty")
-      .max(8, "command_prefix must be at most 8 characters"),
-    embed_color: z.number().int().min(0).max(0xffffff),
+    channels: z.record(z.string(), z.unknown()),
     memory_char_limit: z.number().int().positive().max(100_000),
     user_char_limit: z.number().int().positive().max(100_000),
     pending_message_char_limit: z.number().int().positive().max(20_000),
@@ -82,14 +71,12 @@ export function isValidEffort(value: string): value is AgentReasoningLevel {
   return validEfforts.includes(value as AgentReasoningLevel);
 }
 
-export function createDefaultSettings(ownerId: string): NedSettings {
+export function createDefaultSettings(): NedSettings {
   return {
     schema_version: defaultSchemaVersion,
-    owner_id: ownerId,
     model: defaultModel,
     effort: defaultEffort,
-    command_prefix: defaultCommandPrefix,
-    embed_color: defaultEmbedColor,
+    channels: {},
     memory_char_limit: defaultMemoryCharLimit,
     user_char_limit: defaultUserCharLimit,
     pending_message_char_limit: defaultPendingMessageCharLimit,
