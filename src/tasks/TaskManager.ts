@@ -6,6 +6,7 @@ import {
 import type { TurnOutput } from "../contracts/index.ts";
 import type { TurnCoordinator } from "../engine/index.ts";
 import { logger } from "../utils/index.ts";
+import { computeNextCronUtc } from "./CronSchedule.ts";
 import {
   parseStrictUtcIso,
   type TaskRecord,
@@ -124,6 +125,7 @@ export class TaskManager {
       const dueTasks = this.store
         .list()
         .filter((task) => {
+          if (!task.enabled) return false;
           const retryAt = this.retryNotBefore.get(task.id) ?? 0;
           if (nowMs < retryAt) return false;
           return parseStrictUtcIso(task.time_utc) <= nowMs;
@@ -173,6 +175,10 @@ export class TaskManager {
           taskId: task.id,
         });
       } else {
+        await this.recordTaskError(
+          task.id,
+          `Turn finished with ${result.finishReason}`,
+        );
         this.applyBackoff(task.id);
         logger.warn(
           `Scheduled task did not reach terminal outcome (${result.finishReason}); retained for retry`,
@@ -180,6 +186,10 @@ export class TaskManager {
         );
       }
     } catch (err) {
+      await this.recordTaskError(
+        task.id,
+        err instanceof Error ? err.message : String(err),
+      );
       this.applyBackoff(task.id);
       logger.error("Scheduled task execution error; retained for retry", err, {
         subsystem: "tasks",
@@ -188,11 +198,21 @@ export class TaskManager {
     }
   }
 
+  private async recordTaskError(
+    taskId: string,
+    message: string,
+  ): Promise<void> {
+    const trimmed = message.trim().slice(0, 500) || "Unknown task error";
+    await this.store
+      .update({ id: taskId, last_error: trimmed })
+      .catch(() => {});
+  }
+
   private async recordCompletedOccurrence(
     task: TaskRecord,
     completionMs: number,
   ): Promise<void> {
-    if (task.once) {
+    if (task.once && !task.cron) {
       await this.store.delete(task.id).catch((err) => {
         logger.error("Failed to remove completed one-time task", err, {
           subsystem: "tasks",
@@ -202,17 +222,28 @@ export class TaskManager {
       return;
     }
 
-    const nextUtc = computeNextRecurringUtc(
-      task.time_utc,
-      completionMs,
-      this.minimumIntervalMinutes,
-    );
-    await this.store.update({ id: task.id, time_utc: nextUtc }).catch((err) => {
-      logger.error("Failed to update next recurring task time", err, {
-        subsystem: "tasks",
-        taskId: task.id,
+    const nextUtc = task.cron
+      ? computeNextCronUtc(task.cron, task.time_zone ?? "UTC", completionMs)
+      : computeNextRecurringUtc(
+          task.time_utc,
+          completionMs,
+          this.minimumIntervalMinutes,
+        );
+    await this.store
+      .update({
+        id: task.id,
+        time_utc: nextUtc,
+        last_run_utc: new Date(completionMs).toISOString(),
+        run_count: (task.run_count ?? 0) + 1,
+        last_error: null,
+        minimumIntervalMinutes: this.minimumIntervalMinutes,
+      })
+      .catch((err) => {
+        logger.error("Failed to update next recurring task time", err, {
+          subsystem: "tasks",
+          taskId: task.id,
+        });
       });
-    });
   }
 
   private applyBackoff(taskId: string): void {

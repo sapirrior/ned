@@ -347,4 +347,61 @@ describe("TaskManager", () => {
     manager.stop();
     expect(await manager.tick(now + 100 * 60_000)).toBe(false);
   });
+
+  test("schedules cron tasks in an IANA timezone, skips paused tasks, and records run stats", async () => {
+    const now = Date.parse("2026-12-10T03:59:00.000Z"); // 22:59 America/New_York (EST, UTC-5)
+    const store = await createTaskStore({ homeDir: tempDir });
+    const created = await store.create(
+      {
+        title: "Midnight NY Check",
+        cron: "0 0 * * *",
+        time_zone: "America/New_York",
+        prompt: "Daily NY check",
+      },
+      now,
+    );
+    expect(created.task.once).toBe(false);
+    expect(created.task.time_utc).toBe("2026-12-10T05:00:00.000Z");
+
+    const paused = await store.create(
+      {
+        title: "Paused task",
+        enabled: false,
+        time_utc: new Date(now + 1000).toISOString(),
+        once: true,
+        prompt: "Should not run",
+      },
+      now,
+    );
+    expect(paused.task.enabled).toBe(false);
+
+    const engine = new FakeTaskEngine();
+    const coordinator = new TurnCoordinator({ engine });
+    const manager = new TaskManager({
+      store,
+      coordinator,
+      getOutput: () => createSilentOutput(),
+      minimumIntervalMinutes: 30,
+    });
+
+    manager.start();
+    // Paused task is due at now + 1000, but must be skipped
+    expect(await manager.tick(now + 5000)).toBe(false);
+
+    // At 05:00:00Z, the NY midnight cron task fires and advances to next day 05:00:00Z
+    expect(await manager.tick(Date.parse("2026-12-10T05:00:05.000Z"))).toBe(
+      true,
+    );
+    expect(engine.prompts).toEqual(["Task: Daily NY check"]);
+
+    const updated = store.list().find((t) => t.id === created.task.id)!;
+    expect(updated.run_count).toBe(1);
+    expect(updated.last_run_utc).toBeDefined();
+    expect(updated.last_error).toBeUndefined();
+    expect(Date.parse(updated.time_utc)).toBeGreaterThan(
+      Date.parse("2026-12-10T05:00:05.000Z"),
+    );
+
+    manager.stop();
+  });
 });

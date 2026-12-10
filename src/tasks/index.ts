@@ -1,3 +1,10 @@
+export {
+  assertValidTimeZone,
+  computeNextCronUtc,
+  parseCronExpression,
+  validateCronMinimumInterval,
+} from "./CronSchedule.ts";
+export type { ParsedCron } from "./CronSchedule.ts";
 export { computeNextRecurringUtc, TaskManager } from "./TaskManager.ts";
 export type { TaskManagerOptions } from "./TaskManager.ts";
 export {

@@ -314,9 +314,15 @@ export async function runCommand(
         task.prompt.length > 160
           ? `${task.prompt.slice(0, 157)}...`
           : task.prompt;
-      const kind = task.once ? "once" : "recurring";
+      const kind = task.cron
+        ? `cron \`${task.cron}\` (${task.time_zone ?? "UTC"})`
+        : task.once
+          ? "once"
+          : "interval";
+      const stateTag = task.enabled ? "" : " • paused";
+      const label = task.title ? `${task.title} (\`${task.id}\`)` : task.id;
       return {
-        name: `${task.id} (${kind})`,
+        name: `${label} (${kind}${stateTag})`,
         value: `Next: \`${task.time_utc}\`\n${prompt}`,
         inline: false,
       };

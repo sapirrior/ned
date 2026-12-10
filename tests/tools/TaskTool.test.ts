@@ -58,4 +58,60 @@ describe("TaskTool", () => {
     expect(missing.ok).toBe(false);
     expect(missing.error).toContain("not found");
   });
+
+  test("supports cron+timezone creation, pause/resume updates, and rejects sub-30m cron or invalid timezone", async () => {
+    const store = await createTaskStore({ homeDir: tempDir });
+    const tool = createTaskTool({ store, minimumIntervalMinutes: 30 });
+
+    const tooFrequent = await tool.execute(
+      {
+        action: "create",
+        cron: "*/5 * * * *",
+        time_zone: "UTC",
+        prompt: "Too frequent",
+      },
+      {} as never,
+    );
+    expect(tooFrequent.ok).toBe(false);
+    expect(tooFrequent.error).toContain("30 minute");
+
+    const badTz = await tool.execute(
+      {
+        action: "create",
+        cron: "0 9 * * *",
+        time_zone: "Mars/Olympus",
+        prompt: "Bad tz",
+      },
+      {} as never,
+    );
+    expect(badTz.ok).toBe(false);
+    expect(badTz.error).toContain("time_zone");
+
+    const cronCreated = await tool.execute(
+      {
+        action: "create",
+        title: "Morning Digest",
+        cron: "0 9 * * 1-5",
+        time_zone: "Asia/Tokyo",
+        prompt: "Send morning digest",
+      },
+      {} as never,
+    );
+    expect(cronCreated.ok).toBe(true);
+    expect(cronCreated.task?.title).toBe("Morning Digest");
+    expect(cronCreated.task?.once).toBe(false);
+    expect(cronCreated.task?.enabled).toBe(true);
+    expect(cronCreated.task?.time_zone).toBe("Asia/Tokyo");
+
+    const paused = await tool.execute(
+      {
+        action: "update",
+        id: cronCreated.task!.id,
+        enabled: false,
+      },
+      {} as never,
+    );
+    expect(paused.ok).toBe(true);
+    expect(paused.task?.enabled).toBe(false);
+  });
 });
