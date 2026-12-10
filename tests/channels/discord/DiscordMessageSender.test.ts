@@ -5,7 +5,7 @@ import {
   type DmSendTarget,
   OutboundTurnQueue,
   splitDiscordMessage,
-} from "../../src/discord/index.ts";
+} from "../../../src/channels/discord/index.ts";
 
 describe("splitDiscordMessage", () => {
   test("never exceeds 2000 chars and never splits surrogate pairs", () => {

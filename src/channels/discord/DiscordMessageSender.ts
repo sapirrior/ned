@@ -1,5 +1,5 @@
 import type { MessageCreateOptions } from "discord.js";
-import { logger } from "../utils/index.ts";
+import { logger } from "../../utils/index.ts";
 import { splitDiscordMessage } from "./DiscordMarkdown.ts";
 
 export interface DmSendTarget {

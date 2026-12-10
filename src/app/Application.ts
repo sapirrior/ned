@@ -1,6 +1,9 @@
 import { chmod, mkdir } from "node:fs/promises";
 import { resolveHomeDir } from "../constants/index.ts";
-import { createDiscordBot, type NedDiscordBot } from "../discord/index.ts";
+import {
+  createDiscordBot,
+  type NedDiscordBot,
+} from "../channels/discord/index.ts";
 import {
   createNedEngine,
   type NedEngine,

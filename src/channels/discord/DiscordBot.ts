@@ -11,20 +11,20 @@ import {
   type PartialDMChannel,
   Partials,
 } from "discord.js";
-import { parseCommandText, runCommand } from "../commands/index.ts";
+import { parseCommandText, runCommand } from "../../commands/index.ts";
 import {
   defaultCommandPrefix,
   defaultEmbedColor,
   defaultWorkspaceMaxUploadBytes,
   resolveDiscordToken,
-} from "../constants/index.ts";
-import type { InboundAttachment, TurnOutput } from "../contracts/index.ts";
-import type { TurnCoordinator } from "../engine/index.ts";
-import { logger } from "../utils/index.ts";
+} from "../../constants/index.ts";
+import type { InboundAttachment, TurnOutput } from "../../contracts/index.ts";
+import type { TurnCoordinator } from "../../engine/index.ts";
+import { logger } from "../../utils/index.ts";
 import {
   formatOwnerMessageWithUploads,
   type UploadService,
-} from "../workspace/index.ts";
+} from "../../workspace/index.ts";
 import {
   DiscordMessageSender,
   OutboundTurnQueue,
