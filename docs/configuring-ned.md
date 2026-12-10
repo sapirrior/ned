@@ -102,7 +102,7 @@ On a Linux VPS, `systemd` keeps Ned running in the background and restarts it au
    sudo journalctl -u ned -f
    ```
 
-Ned handles `SIGINT` and `SIGTERM` gracefully: it stops the task scheduler, aborts any active turn (waiting briefly for cleanup), disconnects from Discord, and closes SQLite cleanly.
+Ned handles `SIGINT` and `SIGTERM` gracefully: it stops the task scheduler, stops active background workers, aborts any active turn (waiting briefly for cleanup), disconnects from Discord, and closes SQLite cleanly.
 
 ---
 
@@ -190,8 +190,10 @@ Everything Ned stores lives in one folder (`./.ned` by default, or `NED_HOME_DIR
   settings.json       # Validated configuration (no secrets)
   model_catalog.json  # Cached models.dev context limits (refreshed every 24h)
   tasks.json          # Scheduled one-time and recurring tasks
+  workers.json        # Background worker registry and status metadata
   history.db          # SQLite + FTS5 searchable message history
   thread/             # Hernex main conversation transcript
+  worker-threads/     # Isolated Hernex transcripts for background workers
   memories/
     SOUL.md           # Ned's personality / instructions
     USER.md           # Owner profile notes
@@ -201,7 +203,7 @@ Everything Ned stores lives in one folder (`./.ned` by default, or `NED_HOME_DIR
 ```
 
 > **Important — What NOT to Edit by Hand:**
-> Inside `<NED_HOME>`, **only `settings.json`** (and files inside `workspace/`) should be edited manually. **Do not** manually modify, rename, or delete files in `thread/` or `history.db` — `thread/` is managed by Hernex and `history.db` is an active SQLite database, and even a single wrong edit can corrupt your conversation state.
+> Inside `<NED_HOME>`, **only `settings.json`** (and files inside `workspace/`) should be edited manually. **Do not** manually modify, rename, or delete files in `thread/`, `worker-threads/`, `workers.json`, or `history.db` — thread directories are managed by Hernex and `history.db` is an active SQLite database, and even a single wrong edit can corrupt your state.
 
 ### Backing Up or Moving to Another VPS
 

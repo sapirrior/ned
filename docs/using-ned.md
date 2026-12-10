@@ -29,15 +29,15 @@ All commands start with your configured command prefix (by default `!`) and repl
 | `!effort <level>`         | Sets reasoning effort (`provider-default`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`) and saves it to `settings.json`.                                                                                                      |
 | `!context`                | Displays a clean embed with your active model, context window usage bar (auto-compacts at 75%), active thread turn/message/tool counts, thread token usage, memory character counts vs. limits, and history entry count.                     |
 | `!info`                   | Shows system runtime details (platform, Bun version, uptime, RSS memory), `<NED_HOME>` storage stats, and active settings/limits.                                                                                                            |
-| `!tasks`                  | Lists your scheduled one-time and recurring tasks sorted by next run time (`time_utc`), along with task IDs and prompts.                                                                                                                     |
+| `!tasks`                  | Lists your scheduled one-time and recurring tasks sorted by next run time (`time_utc`), along with task IDs, cron/timezone details, run counts, pause state, last run/error, and prompts.                         |
 | `!workers`                | Lists background workers, their status (`running`, `waiting`, `completed`, `failed`, `stopped`, `interrupted`), turn counts, and active/storage limits.                                                                                      |
-| `!archive`                | Packs your entire `<NED_HOME>` directory (settings, memories, history, thread, tasks, and workspace) into a `.tar.gz` file and sends it to you in Discord DM so you can back up or move Ned to another server.                               |
+| `!archive`                | Packs your entire `<NED_HOME>` directory (settings, memories, history, thread, tasks, workers, and workspace) into a `.tar.gz` file and sends it to you in Discord DM so you can back up or move Ned to another server.                  |
 
 ---
 
 ## 3. What Happens If You Message Ned While It's Replying?
 
-Ned runs **one turn at a time** so replies never collide or get out of order. How your message is handled depends on what Ned is doing at that exact moment:
+Ned runs **one turn at a time** so replies never collide or get out of order. While idle, Ned's Discord custom status shows `Sleeping...`; while working on a turn, it rotates through active status verbs. How your message is handled depends on what Ned is doing at that exact moment:
 
 1. **Ned is idle**: Your message starts a new turn right away.
 2. **Ned is thinking or streaming text**: New messages are **ignored** (not queued for later). If you want to redirect Ned, send `!stop` to cancel the current turn and then send your new message.
@@ -83,7 +83,16 @@ You can ask Ned in plain language to remind you about something later or run a r
 
 ---
 
-## 7. Current Limitations
+## 7. Background Workers
+
+For longer research, multi-step workspace work, or parallel subtasks, Ned can spawn **background workers** that run in their own isolated threads without blocking your `main` conversation.
+
+- Workers report progress or questions back to Ned, and Ned relays anything important to you in your DM.
+- Use `!workers` to inspect active and past workers, or `!stopworkers` to stop all running workers immediately.
+
+---
+
+## 8. Current Limitations
 
 Here are things Ned **does not support right now**:
 

@@ -85,7 +85,7 @@ export NED_MODEL="google/gemini-2.5-flash" # optional on first boot
 bun run start
 ```
 
-Once connected, DM your bot on Discord. Use `!context`, `!info`, `!tasks`, `!model`, `!effort`, `!soul`, `!clear`, `!stop`, or `!archive` anytime.
+Once connected, DM your bot on Discord. Use `!context`, `!info`, `!tasks`, `!workers`, `!model`, `!effort`, `!soul`, `!clear`, `!stop`, `!stopworkers`, or `!archive` anytime.
 
 <br />
 
@@ -93,8 +93,9 @@ Once connected, DM your bot on Discord. Use `!context`, `!info`, `!tasks`, `!mod
 
 <h2 align="center">Documentation</h2>
 
-- [**Using Ned**](docs/using-ned.md) — Chat commands, active-turn message handling, workspace & uploads, memory, scheduled tasks, and current limitations.
+- [**Using Ned**](docs/using-ned.md) — Chat commands, active-turn message handling, background workers, workspace & uploads, memory, scheduled tasks, and current limitations.
 - [**Configuring & Hosting Ned**](docs/configuring-ned.md) — VPS / `systemd` setup, environment variables vs. `settings.json`, custom provider URLs, and backups.
+- [**Changelog**](CHANGELOG.md) — Release notes and version history.
 
 <br />
 
