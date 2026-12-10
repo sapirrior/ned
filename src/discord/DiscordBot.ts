@@ -78,7 +78,7 @@ export class NedDiscordBot {
     this.client.once(Events.ClientReady, (readyClient) => {
       void this.onReady(readyClient).catch((err) => {
         logger.error("Unhandled error in ClientReady handler", err, {
-          subsystem: "discord",
+          subsystem: "channels",
         });
       });
     });
@@ -86,38 +86,38 @@ export class NedDiscordBot {
     this.client.on(Events.MessageCreate, (message) => {
       void this.onMessage(message).catch((err) => {
         logger.error("Unhandled error in MessageCreate handler", err, {
-          subsystem: "discord",
+          subsystem: "channels",
         });
       });
     });
 
     this.client.on(Events.Error, (err) => {
-      logger.error("Discord client error", err, { subsystem: "discord" });
+      logger.error("Discord client error", err, { subsystem: "channels" });
     });
 
     this.client.on(Events.Warn, (warning) => {
       logger.warn(`Discord client warning: ${warning}`, {
-        subsystem: "discord",
+        subsystem: "channels",
       });
     });
 
     this.client.on(Events.ShardError, (err, shardId) => {
       logger.error(`Discord shard ${shardId} error`, err, {
-        subsystem: "discord",
+        subsystem: "channels",
       });
     });
 
     this.client.on(Events.ShardDisconnect, (event, shardId) => {
       logger.warn(
         `Discord shard ${shardId} disconnected (code ${event.code})`,
-        { subsystem: "discord" },
+        { subsystem: "channels" },
       );
     });
   }
 
   private async onReady(readyClient: Client<true>): Promise<void> {
     logger.info(`Ned connected as ${readyClient.user.tag}.`, {
-      subsystem: "discord",
+      subsystem: "channels",
     });
 
     try {
@@ -137,7 +137,7 @@ export class NedDiscordBot {
     } catch (err) {
       this.greetingSent = false;
       logger.error("Failed to initialize owner DM channel on ready", err, {
-        subsystem: "discord",
+        subsystem: "channels",
       });
     }
 
@@ -254,7 +254,7 @@ export class NedDiscordBot {
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      logger.error("Turn execution failed", err, { subsystem: "discord" });
+      logger.error("Turn execution failed", err, { subsystem: "channels" });
       await this.sender.sendText(dmChannel, `Error: ${msg}`).catch(() => {});
     } finally {
       if (typingTimer) clearInterval(typingTimer);

@@ -42,7 +42,7 @@ export class DiscordMessageSender {
         logger.error(
           `Failed sending Discord chunk ${i + 1}/${chunks.length}`,
           err,
-          { subsystem: "discord" },
+          { subsystem: "channels" },
         );
         throw err;
       }

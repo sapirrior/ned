@@ -2,7 +2,7 @@ export type LogLevel = "debug" | "info" | "warn" | "error";
 
 export type LogSubsystem =
   | "app"
-  | "discord"
+  | "channels"
   | "engine"
   | "tool"
   | "tasks"
