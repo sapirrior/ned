@@ -4,6 +4,18 @@ All notable changes to Ned will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.2] - 2026-12-10
+
+Test release adding multimodal audio and image transcription via `MediaTool`.
+
+### Added
+
+- **Media Transcription Tool (`MediaTool`) & `media_model`**
+  - Added `media` tool (`src/tools/MediaTool.ts`) with `transcribe_audio` and `transcribe_image` actions over `workspace/` files using Hernex `generateText` with `reasoning: "provider-default"`, detailed-only transcription prompts, extension/MIME validation, and 3-attempt abort-aware exponential-backoff retries.
+  - Added `WorkspaceService.readBinary()` with path containment, symlink validation, non-empty checks, and strict size-cap enforcement.
+  - Added `media_model` setting (default `"dummy_multimodel"`, bootstrapped from `NED_MEDIA_MODEL`), `NedEngine.setMediaModel()` / `TurnCoordinator.setMediaModel()`, and the `!mediamodel` chat command.
+  - Registered `media` in both main and worker tool registries (`createNedToolRegistry` and `createWorkerToolRegistry`) and documented it in `WorkerPrompt.ts`, `docs/using-ned.md`, and `docs/configuring-ned.md`.
+
 ## [0.1.1] - 2026-12-10
 
 Test release adding per-model manual context window overrides.
@@ -40,5 +52,6 @@ First test release of **Ned**, a self-hosted, single-owner personal AI agent bui
   - Rich embed command replies for `!help`, `!info`, `!context`, `!clear`, `!reset`, `!soul`, `!model`, `!effort`, `!tasks`, `!workers`, `!stop`, `!stopworkers`, and `!archive`.
   - Zod-validated `SettingsStore`, `ProviderAuth`, `bun --smol` startup script, bounded shutdown turn settlement, and user/configuration docs (`docs/using-ned.md`, `docs/configuring-ned.md`, `README.md`).
 
+[0.1.2]: https://github.com/sapirrior/ned/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/sapirrior/ned/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/sapirrior/ned/releases/tag/v0.1.0
