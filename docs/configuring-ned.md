@@ -2,6 +2,8 @@
 
 This guide explains how to set up **Ned** on your own machine, VPS, or cloud host, how environment variables and `settings.json` work, and how to back up or move your data.
 
+> **Supported channel:** Ned's core runtime is channel-agnostic, and **Discord (DMs)** is the currently supported channel adapter.
+
 ---
 
 ## 1. What You Need Before Starting
@@ -110,26 +112,29 @@ Ned cleanly separates **secrets**, **first-run bootstrap**, and **ongoing settin
 
 ### Runtime Environment Variables (always read from OS env)
 
-- `NED_DISCORD_TOKEN` — your Discord bot token.
+- `NED_DISCORD_TOKEN` — your Discord bot token (Discord channel).
 - Provider API keys (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `NED_API_KEY`, etc.).
 - `NED_HOME_DIR` — optional path to Ned's data directory (defaults to `./.ned`).
 
 Secrets are **never** written into `settings.json`, `history.db`, `tasks.json`, or console logs.
 
-### One-Time Bootstrap Variables (used only when `settings.json` does not exist yet)
+### One-Time Bootstrap Variables (used only when `settings.json` or a channel slice does not exist yet)
 
 On your very first boot, if `<NED_HOME>/settings.json` doesn't exist, Ned reads these env vars to generate `settings.json`:
 
-- `NED_MASTER_ID` (required on first boot -> `owner_id`)
 - `NED_MODEL` (-> `model`, default `"dummy"`)
 - `NED_EFFORT` (-> `effort`, default `"medium"`)
-- `NED_COMMAND_PREFIX` (-> `command_prefix`, default `"!"`)
-- `NED_EMBED_COLOR` (-> `embed_color`)
 - `NED_MEMORY_CHAR_LIMIT` (-> `memory_char_limit`, default `2200`)
 - `NED_USER_CHAR_LIMIT` (-> `user_char_limit`, default `1400`)
 - `COMPATIBLE_BASE_URL` (-> `compatible_base_url`, optional custom OpenAI-compatible endpoint)
 
-**Important:** Once `settings.json` exists, non-secret env vars **do not override** it on restart. To change settings later, either use Discord commands (`!model`, `!effort`) or edit `settings.json` directly and restart Ned.
+Discord channel bootstrap variables (persisted under `channels.discord` when `channels.discord` is not yet in `settings.json`):
+
+- `NED_MASTER_ID` (required to enable the Discord channel -> `channels.discord.owner_id`)
+- `NED_COMMAND_PREFIX` (-> `channels.discord.command_prefix`, default `"!"`)
+- `NED_EMBED_COLOR` (-> `channels.discord.embed_color`)
+
+**Important:** Once `settings.json` exists, non-secret env vars **do not override** it on restart. To change settings later, either use chat commands (`!model`, `!effort`) or edit `settings.json` directly and restart Ned.
 
 ---
 
@@ -140,11 +145,15 @@ Located at `<NED_HOME>/settings.json` (permissions `0600`):
 ```json
 {
   "schema_version": 1,
-  "owner_id": "123456789012345678",
   "model": "google/gemini-2.5-flash",
   "effort": "medium",
-  "command_prefix": "!",
-  "embed_color": 16749100,
+  "channels": {
+    "discord": {
+      "owner_id": "123456789012345678",
+      "command_prefix": "!",
+      "embed_color": 16749100
+    }
+  },
   "memory_char_limit": 2200,
   "user_char_limit": 1400,
   "pending_message_char_limit": 2000,

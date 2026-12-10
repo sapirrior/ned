@@ -5,8 +5,8 @@
 <h1 align="center">Ned</h1>
 
 <p align="center">
-  <strong>Your self-hosted, single-owner personal AI agent inside Discord DMs.</strong><br />
-  One continuous conversation, persistent memory, sandboxed workspace, and scheduled prompts — in one Bun process.
+  <strong>Your self-hosted, single-owner personal AI agent.</strong><br />
+  One continuous conversation, persistent memory, sandboxed workspace, and scheduled prompts — in one Bun process (currently supporting Discord DMs).
 </p>
 
 <p align="center">
@@ -61,8 +61,8 @@ flowchart TB
   classDef pink fill:#fd97ae,stroke:#191919,color:#191919
 ```
 
-- **Single-owner by design.** Ignores Discord servers, bots, and other users — only your configured `owner_id` can talk to Ned.
-- **Secrets stay in OS env.** `NED_DISCORD_TOKEN` and provider API keys are never written to `settings.json`, `history.db`, or logs.
+- **Single-owner by design.** Ignores Discord servers, bots, and other users — only your configured Discord `owner_id` can talk to Ned.
+- **Secrets stay in OS env.** `NED_DISCORD_TOKEN` (used by the Discord channel) and provider API keys are never written to `settings.json`, `history.db`, or logs.
 - **No shell execution.** Ned has no terminal/bash tool and cannot access files outside `<NED_HOME>/workspace/`.
 - **Clean active-turn input.** Messages sent while Ned is running a tool are injected after that tool finishes; messages sent while streaming are ignored (use `!stop` anytime).
 

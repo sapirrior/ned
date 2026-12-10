@@ -1,7 +1,7 @@
 {
   "name": "ned",
   "version": "0.1.0",
-  "description": "Self-hosted, single-owner Discord-native personal AI agent",
+  "description": "Self-hosted, single-owner personal AI agent",
   "type": "module",
   "private": true,
   "license": "Apache-2.0",
