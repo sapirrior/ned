@@ -4,6 +4,26 @@ All notable changes to Ned will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.4] - 2026-12-11
+
+Test release adding Streamable HTTP MCP support (`src/mcp/`, `McpTool`), the `Automod` + `TrustGate` + HMAC-signed `ApprovalStore` security pipeline, and `automod_model` configuration.
+
+### Added
+
+- **Streamable HTTP MCP Engine (`src/mcp/`) & `McpTool` (`src/tools/McpTool.ts`)**
+  - Added `@modelcontextprotocol/sdk` (`1.32.2`), `<NED_HOME>/mcp_config.json` validation (`McpConfigStore`, Streamable HTTP only with `$VAR`/`${VAR}`/`$$` env expansion and secret isolation), and `McpManager` (fuzzy server search, paginated `listTools` with 30m schema cache, 60s timeout, and 50k output cap).
+  - Added `mcp` tool (`list_mcps`, `search_mcp`, `list_tools_mcp`, gated `run_mcp`) for both Ned and background workers, plus the built-in `mcp-usage` skill (`src/utils/skills/mcp-usage/`).
+- **Automod, TrustGate & Tamper-Evident `ApprovalStore` (`src/automod/`)**
+  - Added isolated `Automod` judge (`AutomodPrompt.ts`, 90s timeout, `maxRetries: 3`, strict JSON schema, untrusted-data framing) and `TrustGate` (20-message verified owner window with head+tail excerpts, source verification, TOCTOU checks, and worker trust-snapshot propagation).
+  - Added `<NED_HOME>/approvals.json` signed with HMAC-SHA256 via `<NED_HOME>/.approval_key` (`0600`, excluded from `!archive`) to persist pending proposals (30m TTL), enforce one-time `"do it"` replay protection, and wipe pending approvals on tampering.
+- **`automod_model` Setting, Command & Docs**
+  - Added required `automod_model` setting (bootstrapped from `NED_AUTOMOD_MODEL`, defaulting to `"dummy_automod"` with no fallback to `settings.model`), `!automodmodel` command, and `!info` display.
+  - Added `docs/ned-automod.md` and updated `README.md`, `SystemPrompt.ts`, `WorkerPrompt.ts`, `docs/using-ned.md`, and `docs/configuring-ned.md`.
+
+### Important Upgrade Note (`settings.json`)
+
+- `automod_model` is required in `<NED_HOME>/settings.json` (with no Zod `.default()` fallback). Existing installs upgrading from `0.1.3` must add `"automod_model": "dummy_automod"` (or a configured `<provider/model>`) to `<NED_HOME>/settings.json` before startup, and then configure a fast non-reasoning model via `NED_AUTOMOD_MODEL` or `!automodmodel <provider/model>` before running gated `run_mcp` actions.
+
 ## [0.1.3] - 2026-12-10
 
 Test release adding `SafePaths`, `SkillTool`, five built-in skills, and cookbook-driven system/worker prompts.
@@ -67,6 +87,7 @@ First test release of **Ned**, a self-hosted, single-owner personal AI agent bui
   - Rich embed command replies for `!help`, `!info`, `!context`, `!clear`, `!reset`, `!soul`, `!model`, `!effort`, `!tasks`, `!workers`, `!stop`, `!stopworkers`, and `!archive`.
   - Zod-validated `SettingsStore`, `ProviderAuth`, `bun --smol` startup script, bounded shutdown turn settlement, and user/configuration docs (`docs/using-ned.md`, `docs/configuring-ned.md`, `README.md`).
 
+[0.1.4]: https://github.com/sapirrior/ned/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/sapirrior/ned/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/sapirrior/ned/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/sapirrior/ned/compare/v0.1.0...v0.1.1

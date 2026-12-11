@@ -1,6 +1,6 @@
 {
   "name": "ned",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Self-hosted, single-owner personal AI agent",
   "type": "module",
   "private": true,
