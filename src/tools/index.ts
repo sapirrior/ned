@@ -9,6 +9,8 @@ export type {
 } from "./ArtifactTool.ts";
 export { createHistoryTool, historyToolInputSchema } from "./HistoryTool.ts";
 export type { HistoryToolInput, HistoryToolOutput } from "./HistoryTool.ts";
+export { createMcpTool, mcpToolInputSchema } from "./McpTool.ts";
+export type { McpToolInput, McpToolOptions, McpToolOutput } from "./McpTool.ts";
 export {
   createSkillTool,
   ensureUserSkillsDir,

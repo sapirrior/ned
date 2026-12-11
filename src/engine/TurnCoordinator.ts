@@ -88,6 +88,10 @@ export class TurnCoordinator implements TurnDispatcher {
     return this.engine.mediaModel;
   }
 
+  get automodModel(): string {
+    return this.engine.automodModel ?? "";
+  }
+
   get effort(): AgentReasoningLevel {
     return this.engine.effort;
   }
@@ -176,6 +180,16 @@ export class TurnCoordinator implements TurnDispatcher {
       throw new Error("Cannot change media model while a turn is running.");
     }
     return await this.engine.setMediaModel(model);
+  }
+
+  async setAutomodModel(model: string): Promise<ResolvedProviderCheck> {
+    if (this.isBusy) {
+      throw new Error("Cannot change automod model while a turn is running.");
+    }
+    if (!this.engine.setAutomodModel) {
+      throw new Error("Automod model configuration is unavailable.");
+    }
+    return await this.engine.setAutomodModel(model);
   }
 
   async setEffort(effort: AgentReasoningLevel): Promise<void> {

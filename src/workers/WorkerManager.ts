@@ -15,6 +15,7 @@ import type {
   WorkerRecord,
   WorkerReportSink,
   WorkerStatus,
+  WorkerTrustSnapshot,
 } from "../contracts/index.ts";
 import {
   buildWorkerSystemPrompt,
@@ -53,6 +54,11 @@ export interface WorkerOrchestratorBridge {
   onIdle(listener: () => void): () => void;
 }
 
+export interface WorkerToolContext {
+  readonly workerId: string;
+  readonly getTrustSnapshot: () => WorkerTrustSnapshot;
+}
+
 export interface WorkerManagerOptions {
   readonly homeDir: string;
   readonly store: WorkerStore;
@@ -60,7 +66,11 @@ export interface WorkerManagerOptions {
   readonly maxActiveWorkers?: number;
   readonly defaultMaxSteps?: number;
   readonly resolveProvider: () => ResolvedWorkerProvider;
-  readonly createWorkerTools: (sink: WorkerReportSink) => ToolRegistry;
+  readonly createWorkerTools: (
+    sink: WorkerReportSink,
+    context?: WorkerToolContext,
+  ) => ToolRegistry;
+  readonly onWorkerDeleted?: (workerId: string) => Promise<void> | void;
 }
 
 interface ActiveWorkerRun {
@@ -90,9 +100,14 @@ export class WorkerManager implements WorkerControl {
   readonly maxActiveWorkers: number;
   private readonly defaultMaxSteps: number;
   private readonly resolveProvider: () => ResolvedWorkerProvider;
-  private readonly createWorkerTools: (sink: WorkerReportSink) => ToolRegistry;
+  private readonly createWorkerTools: (
+    sink: WorkerReportSink,
+    context?: WorkerToolContext,
+  ) => ToolRegistry;
+  private readonly onWorkerDeleted?: (workerId: string) => Promise<void> | void;
 
   private readonly activeRunners = new Map<string, ActiveWorkerRun>();
+  private readonly trustSnapshots = new Map<string, WorkerTrustSnapshot>();
   private readonly pendingEvents: WorkerEventPayload[] = [];
   private orchestrator: WorkerOrchestratorBridge | undefined;
   private unsubscribeIdle: (() => void) | undefined;
@@ -112,6 +127,7 @@ export class WorkerManager implements WorkerControl {
     this.defaultMaxSteps = options.defaultMaxSteps ?? defaultWorkerMaxSteps;
     this.resolveProvider = options.resolveProvider;
     this.createWorkerTools = options.createWorkerTools;
+    this.onWorkerDeleted = options.onWorkerDeleted;
   }
 
   get maxWorkers(): number {
@@ -231,6 +247,7 @@ export class WorkerManager implements WorkerControl {
     readonly title: string;
     readonly prompt: string;
     readonly maxSteps?: number;
+    readonly trustSnapshot?: WorkerTrustSnapshot;
   }): Promise<WorkerRecord> {
     if (this.shuttingDown) {
       throw new Error("Worker manager is shutting down.");
@@ -250,6 +267,10 @@ export class WorkerManager implements WorkerControl {
       status: "running",
     });
 
+    if (input.trustSnapshot) {
+      this.trustSnapshots.set(record.id, input.trustSnapshot);
+    }
+
     const maxSteps = input.maxSteps ?? this.defaultMaxSteps;
     this.launchWorkerTurn(record, record.prompt, maxSteps);
     return record;
@@ -258,6 +279,7 @@ export class WorkerManager implements WorkerControl {
   async sendMessage(input: {
     readonly id: string;
     readonly prompt: string;
+    readonly trustSnapshot?: WorkerTrustSnapshot;
   }): Promise<{
     readonly ok: boolean;
     readonly worker?: WorkerRecord;
@@ -271,6 +293,10 @@ export class WorkerManager implements WorkerControl {
     const existing = this.store.get(input.id);
     if (!existing) {
       return { ok: false, error: `Worker "${input.id}" was not found.` };
+    }
+
+    if (input.trustSnapshot) {
+      this.trustSnapshots.set(existing.id, input.trustSnapshot);
     }
 
     const active = this.activeRunners.get(existing.id);
@@ -365,6 +391,8 @@ export class WorkerManager implements WorkerControl {
       if (!deleted) {
         return { ok: false, error: `Worker "${id}" was not found.` };
       }
+      this.trustSnapshots.delete(deleted.id);
+      await Promise.resolve(this.onWorkerDeleted?.(deleted.id)).catch(() => {});
       await this.threadStore.deleteThread(deleted.thread_id).catch((err) => {
         logger.warn(
           `Failed to delete worker thread "${deleted.thread_id}": ${err instanceof Error ? err.message : String(err)}`,
@@ -452,7 +480,15 @@ export class WorkerManager implements WorkerControl {
       },
     };
 
-    const tools = this.createWorkerTools(sink);
+    const tools = this.createWorkerTools(sink, {
+      workerId: record.id,
+      getTrustSnapshot: () =>
+        this.trustSnapshots.get(record.id) ?? {
+          capturedAtUtc: new Date().toISOString(),
+          originSource: "worker",
+          ownerMessages: [],
+        },
+    });
     const engine = new AgentEngine(
       {
         threadId: record.thread_id,

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   AgentEngine,
   type AgentReasoningLevel,
@@ -9,6 +10,14 @@ import {
   projectModelMessages,
 } from "@amaranthic/hernex";
 import {
+  ApprovalStore,
+  Automod,
+  type ResolvedAutomodProvider,
+  TrustGate,
+  type TrustGateSnapshot,
+} from "../automod/index.ts";
+import {
+  defaultAutomodModel,
   defaultEffort,
   defaultMaxActiveWorkers,
   defaultMaxTasks,
@@ -24,8 +33,10 @@ import {
 } from "../constants/index.ts";
 import type {
   NedWorkersInfo,
+  TrustMessageEntry,
   TurnOutput,
   WorkerControl,
+  WorkerTrustSnapshot,
 } from "../contracts/index.ts";
 import {
   createHistoryStore,
@@ -33,6 +44,7 @@ import {
   type HistorySource,
   type HistoryStore,
 } from "../history/index.ts";
+import { McpManager } from "../mcp/index.ts";
 import {
   estimateMessagesTokens,
   findModelContextLimit,
@@ -68,6 +80,7 @@ export interface NedEngineOptions {
   readonly homeDir?: string;
   readonly model?: string;
   readonly mediaModel?: string;
+  readonly automodModel?: string;
   readonly effort?: AgentReasoningLevel;
   readonly memoryLimit?: number;
   readonly userLimit?: number;
@@ -80,6 +93,9 @@ export interface NedEngineOptions {
   readonly taskStore?: TaskStore;
   readonly workerControl?: WorkerControl;
   readonly workspaceService?: WorkspaceService;
+  readonly mcpManager?: McpManager;
+  readonly approvalStore?: ApprovalStore;
+  readonly automod?: Automod;
   readonly extraToolProviders?: readonly NedToolProvider[];
   readonly initialMessages?: readonly ModelMessage[];
   readonly initialTurnCount?: number;
@@ -169,6 +185,7 @@ export interface TurnDispatcher {
   readonly isBusy: boolean;
   readonly model: string;
   readonly mediaModel: string;
+  readonly automodModel?: string;
   readonly effort: AgentReasoningLevel;
   getHomeDir(): string;
   getStatus(): NedEngineStatus;
@@ -179,6 +196,7 @@ export interface TurnDispatcher {
   stopWorkers?(): Promise<number>;
   setModel(model: string): Promise<ResolvedProviderCheck>;
   setMediaModel(model: string): Promise<ResolvedProviderCheck>;
+  setAutomodModel?(model: string): Promise<ResolvedProviderCheck>;
   setEffort(effort: AgentReasoningLevel): Promise<void>;
   resetChat(): Promise<void>;
   abort(reason?: string): void;
@@ -206,9 +224,14 @@ export class NedEngine implements TurnDispatcher {
   private readonly workerControl: WorkerControl | undefined;
   private readonly threads: FileThreadStore;
   private readonly workspace: WorkspaceService;
+  private readonly mcpManager: McpManager;
+  private readonly approvalStore: ApprovalStore;
+  private readonly automod: Automod;
+  private readonly trustGate: TrustGate;
   private readonly tools: ToolRegistry;
   private currentModel: string;
   private currentMediaModel: string;
+  private currentAutomodModel: string;
   private currentEffort: AgentReasoningLevel;
   private lastStepTokens: number | undefined;
   private running = false;
@@ -217,6 +240,11 @@ export class NedEngine implements TurnDispatcher {
   private activePostToolDrainer:
     (() => PostToolContextDrain | undefined) | undefined;
   private pendingInjectedHistoryItems: readonly PendingContextItem[] = [];
+  private activeTurnOrigin: "turn" | "task" | "worker" = "turn";
+  private activeTurnUserPrompt: string | undefined;
+  private activeTurnMessageRef: string | undefined;
+  private activeTurnStartedAtUtc: string | undefined;
+  private activeLatestAssistantText: string | undefined;
 
   constructor(options: NedEngineOptions = {}) {
     this.homeDir = options.homeDir ?? resolveHomeDir();
@@ -250,7 +278,26 @@ export class NedEngine implements TurnDispatcher {
     this.currentModel = options.model ?? persisted?.model ?? defaultModel;
     this.currentMediaModel =
       options.mediaModel ?? persisted?.media_model ?? defaultMediaModel;
+    this.currentAutomodModel =
+      options.automodModel ?? persisted?.automod_model ?? defaultAutomodModel;
     this.currentEffort = options.effort ?? persisted?.effort ?? defaultEffort;
+
+    this.mcpManager =
+      options.mcpManager ?? new McpManager({ homeDir: this.homeDir });
+    this.approvalStore =
+      options.approvalStore ?? new ApprovalStore(this.homeDir);
+    this.automod =
+      options.automod ??
+      new Automod({
+        resolveProvider: () => this.resolveAutomodProvider(),
+      });
+    this.trustGate = new TrustGate({
+      scope: mainThreadId,
+      mcpManager: this.mcpManager,
+      approvalStore: this.approvalStore,
+      automod: this.automod,
+      getSnapshot: () => this.getTrustGateSnapshot(),
+    });
 
     this.tools = createNedToolRegistry(
       {
@@ -263,6 +310,9 @@ export class NedEngine implements TurnDispatcher {
         historyStore: this.history,
         taskStore: options.taskStore,
         workerControl: options.workerControl,
+        getTrustSnapshot: () => this.getWorkerTrustSnapshot(),
+        mcpManager: this.mcpManager,
+        trustGate: this.trustGate,
         workspaceService: this.workspace,
         resolveMediaProvider: () => this.resolveMediaProvider(),
         getActiveOutput: () => this.activeOutput,
@@ -360,6 +410,10 @@ export class NedEngine implements TurnDispatcher {
     return this.currentMediaModel;
   }
 
+  get automodModel(): string {
+    return this.currentAutomodModel;
+  }
+
   get effort(): AgentReasoningLevel {
     return this.currentEffort;
   }
@@ -423,6 +477,122 @@ export class NedEngine implements TurnDispatcher {
     };
   }
 
+  async setAutomodModel(model: string): Promise<ResolvedProviderCheck> {
+    const resolved = resolveModelAndAuth(model, {
+      providerConfig: this.providerConfig,
+      compatibleBaseUrl: this.settings?.getSettings().compatible_base_url,
+    });
+    this.currentAutomodModel = resolved.modelId;
+    await this.settings?.update({ automod_model: resolved.modelId });
+    return {
+      model: resolved.modelId,
+      provider: resolved.provider,
+      baseUrl: resolved.baseUrl,
+    };
+  }
+
+  private resolveAutomodProvider(): ResolvedAutomodProvider {
+    if (this.currentAutomodModel === defaultAutomodModel) {
+      return {
+        modelId: defaultAutomodModel,
+        apiKey: "",
+        baseUrl: "",
+      };
+    }
+    const resolved = resolveModelAndAuth(this.currentAutomodModel, {
+      providerConfig: this.providerConfig,
+      compatibleBaseUrl: this.settings?.getSettings().compatible_base_url,
+    });
+    return {
+      modelId: resolved.modelId,
+      apiKey: resolved.apiKey,
+      baseUrl: resolved.baseUrl,
+    };
+  }
+
+  getTrustGateSnapshot(): TrustGateSnapshot {
+    const ownerMessages: TrustMessageEntry[] = [];
+    let lastAssistantText: string | undefined;
+
+    const rows = this.history?.readRange({ limit: 40 }) ?? [];
+    for (const row of rows) {
+      if (row.role === "assistant" && row.content.trim()) {
+        lastAssistantText = row.content;
+        continue;
+      }
+      if (
+        row.role === "user" &&
+        (row.source === "turn" || row.source === "tool_context") &&
+        row.content.trim()
+      ) {
+        const key = row.message_ref
+          ? `ref:${row.message_ref}`
+          : `hist:${row.id}`;
+        ownerMessages.push({
+          key,
+          at: row.created_at,
+          text: row.content,
+          ...(lastAssistantText ? { replyTo: lastAssistantText } : {}),
+          isCurrentTurn: false,
+        });
+      }
+    }
+
+    if (this.running) {
+      if (
+        this.activeTurnOrigin === "turn" &&
+        this.activeTurnUserPrompt?.trim()
+      ) {
+        const at = this.activeTurnStartedAtUtc ?? new Date().toISOString();
+        const key = this.activeTurnMessageRef
+          ? `ref:${this.activeTurnMessageRef}`
+          : `live:${createHash("sha256").update(`${at}\n${this.activeTurnUserPrompt}`).digest("hex").slice(0, 16)}`;
+        ownerMessages.push({
+          key,
+          at,
+          text: this.activeTurnUserPrompt,
+          ...(lastAssistantText ? { replyTo: lastAssistantText } : {}),
+          isCurrentTurn: true,
+        });
+      }
+
+      for (const item of this.pendingInjectedHistoryItems) {
+        if (item.source === "owner_message" && item.text.trim()) {
+          const replyTo = this.activeLatestAssistantText ?? lastAssistantText;
+          ownerMessages.push({
+            key: `ref:${item.messageRef}`,
+            at: item.receivedAtUtc,
+            text: item.text,
+            ...(replyTo ? { replyTo } : {}),
+            isCurrentTurn: true,
+          });
+        }
+      }
+    }
+
+    return {
+      capturedAtUtc: new Date().toISOString(),
+      originSource: this.running ? this.activeTurnOrigin : "turn",
+      ownerMessages: ownerMessages.slice(-10),
+      ...((this.activeLatestAssistantText ?? lastAssistantText)
+        ? {
+            latestAssistantProposal:
+              this.activeLatestAssistantText ?? lastAssistantText,
+          }
+        : {}),
+    };
+  }
+
+  getWorkerTrustSnapshot(): WorkerTrustSnapshot {
+    const { capturedAtUtc, originSource, ownerMessages } =
+      this.getTrustGateSnapshot();
+    return {
+      capturedAtUtc,
+      originSource,
+      ownerMessages,
+    };
+  }
+
   async setEffort(effort: AgentReasoningLevel): Promise<void> {
     this.currentEffort = effort;
     await this.settings?.update({ effort });
@@ -433,6 +603,7 @@ export class NedEngine implements TurnDispatcher {
       throw new Error("Cannot reset chat while agent loop is running.");
     }
     await this.threads.deleteThread(mainThreadId);
+    await this.approvalStore.clearScope(mainThreadId);
     await this.threads.createThread({
       id: mainThreadId,
       workingDirectory: this.homeDir,
@@ -645,6 +816,16 @@ export class NedEngine implements TurnDispatcher {
     this.activeOutput = options.output;
     this.activePostToolDrainer = options.onDrainPostToolContext;
     this.pendingInjectedHistoryItems = [];
+    this.activeTurnOrigin =
+      options.historySource === "task"
+        ? "task"
+        : options.historySource === "worker"
+          ? "worker"
+          : "turn";
+    this.activeTurnUserPrompt = userPrompt;
+    this.activeTurnMessageRef = options.messageRef;
+    this.activeTurnStartedAtUtc = new Date().toISOString();
+    this.activeLatestAssistantText = undefined;
     const executeTurn = (async (): Promise<NedTurnResult> => {
       let pendingText = "";
       let finishReason: TurnFinishReason = "error";
@@ -666,6 +847,9 @@ export class NedEngine implements TurnDispatcher {
         }
         const chunk = pendingText;
         pendingText = "";
+        if (chunk.trim()) {
+          this.activeLatestAssistantText = chunk.trim();
+        }
         const sent = await options.output.sendText(chunk);
         if (sent.length > 0) {
           for (const item of sent) {
@@ -798,6 +982,11 @@ export class NedEngine implements TurnDispatcher {
         this.activeOutput = undefined;
         this.activePostToolDrainer = undefined;
         this.pendingInjectedHistoryItems = [];
+        this.activeTurnOrigin = "turn";
+        this.activeTurnUserPrompt = undefined;
+        this.activeTurnMessageRef = undefined;
+        this.activeTurnStartedAtUtc = undefined;
+        this.activeLatestAssistantText = undefined;
         this.activeTurnPromise = undefined;
         this.running = false;
       }

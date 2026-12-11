@@ -1,10 +1,15 @@
 import { chmod, mkdir } from "node:fs/promises";
+import { ApprovalStore, Automod, TrustGate } from "../automod/index.ts";
 import {
   channelDescriptors,
   ChannelManager,
   NedChannelHost,
 } from "../channels/index.ts";
-import { defaultMediaModel, resolveHomeDir } from "../constants/index.ts";
+import {
+  defaultAutomodModel,
+  defaultMediaModel,
+  resolveHomeDir,
+} from "../constants/index.ts";
 import {
   createNedEngine,
   createWorkerToolRegistry,
@@ -12,6 +17,7 @@ import {
   resolveModelAndAuth,
   TurnCoordinator,
 } from "../engine/index.ts";
+import { McpManager } from "../mcp/index.ts";
 import { createSettingsStore, type SettingsStore } from "../settings/index.ts";
 import {
   createTaskStore,
@@ -88,11 +94,41 @@ export class Application {
       maxWorkers: settings.max_workers,
     });
 
+    const mcpManager = new McpManager({
+      homeDir: this.homeDir,
+      env: this.env,
+    });
+    const approvalStore = new ApprovalStore(this.homeDir);
+    const automod = new Automod({
+      resolveProvider: () => {
+        const currentSettings = this.settingsStore!.getSettings();
+        const automodModel =
+          this.engine?.automodModel ?? currentSettings.automod_model;
+        if (automodModel === defaultAutomodModel) {
+          return {
+            modelId: defaultAutomodModel,
+            apiKey: "",
+            baseUrl: "",
+          };
+        }
+        const resolved = resolveModelAndAuth(automodModel, {
+          compatibleBaseUrl: currentSettings.compatible_base_url,
+        });
+        return {
+          modelId: resolved.modelId,
+          apiKey: resolved.apiKey,
+          baseUrl: resolved.baseUrl,
+        };
+      },
+    });
+
     this.workerManager = new WorkerManager({
       homeDir: this.homeDir,
       store: this.workerStore,
       maxActiveWorkers: settings.max_active_workers,
       defaultMaxSteps: settings.worker_max_steps,
+      onWorkerDeleted: (workerId) =>
+        approvalStore.clearScope(`worker:${workerId}`).then(() => undefined),
       resolveProvider: () => {
         const currentSettings = this.settingsStore!.getSettings();
         const model = this.engine?.model ?? currentSettings.model;
@@ -108,10 +144,22 @@ export class Application {
           reasoning,
         };
       },
-      createWorkerTools: (sink) =>
+      createWorkerTools: (sink, workerContext) =>
         createWorkerToolRegistry({
           homeDir: this.homeDir,
           historyStore: this.engine?.historyDb,
+          mcpManager,
+          ...(workerContext
+            ? {
+                trustGate: new TrustGate({
+                  scope: `worker:${workerContext.workerId}`,
+                  mcpManager,
+                  approvalStore,
+                  automod,
+                  getSnapshot: () => workerContext.getTrustSnapshot(),
+                }),
+              }
+            : {}),
           workspaceService,
           maxReadBytes: settings.workspace_max_read_bytes,
           maxUploadBytes: settings.workspace_max_upload_bytes,
@@ -145,6 +193,9 @@ export class Application {
       taskStore: this.taskStore,
       workerControl: this.workerManager,
       workspaceService,
+      mcpManager,
+      approvalStore,
+      automod,
     });
     this.coordinator = new TurnCoordinator({
       engine: this.engine,

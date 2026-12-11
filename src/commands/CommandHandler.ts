@@ -72,7 +72,12 @@ async function collectHomeFileEntries(rootDir: string): Promise<{
     const dirents = await readdir(currentDir, { withFileTypes: true });
     for (const dirent of dirents) {
       if (dirent.name.includes(".tmp-")) continue;
-      if (!relPrefix && dirent.name === "tmp") continue;
+      if (
+        !relPrefix &&
+        (dirent.name === "tmp" || dirent.name === ".approval_key")
+      ) {
+        continue;
+      }
 
       const absPath = join(currentDir, dirent.name);
       const relPath = relPrefix ? `${relPrefix}/${dirent.name}` : dirent.name;
@@ -212,6 +217,35 @@ export async function runCommand(
     }
   }
 
+  if (name === "automodmodel") {
+    if (!arg) {
+      return cardReply(
+        "Automod Model",
+        `Current automod model: \`${engine.automodModel ?? "unconfigured"}\``,
+      );
+    }
+
+    if (!engine.setAutomodModel) {
+      return cardReply(
+        "Automod Model Error",
+        "Automod model configuration is unavailable.",
+      );
+    }
+
+    try {
+      const updated = await engine.setAutomodModel(arg);
+      return cardReply(
+        "Automod Model Updated",
+        `Automod model set to \`${updated.model}\`.`,
+      );
+    } catch (err) {
+      return cardReply(
+        "Automod Model Error",
+        err instanceof Error ? err.message : String(err),
+      );
+    }
+  }
+
   if (name === "effort") {
     if (!arg) {
       return cardReply("Effort", `Current effort: \`${engine.effort}\``);
@@ -296,6 +330,8 @@ export async function runCommand(
 
     const settingsLines = [
       `Model: \`${info.model}\``,
+      ...(s ? [`Media Model: \`${s.media_model}\``] : []),
+      ...(s ? [`Automod Model: \`${s.automod_model}\``] : []),
       `Effort: \`${info.effort}\``,
       `Prefix: \`${prefix}\``,
     ];
