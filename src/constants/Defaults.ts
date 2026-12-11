@@ -15,6 +15,7 @@ export const validEfforts: readonly AgentReasoningLevel[] = [
 export const defaultSchemaVersion = 1;
 export const defaultModel = "dummy";
 export const defaultMediaModel = "dummy_multimodel";
+export const defaultAutomodModel = "dummy_automod";
 export const defaultEffort: AgentReasoningLevel = "medium";
 export const defaultMemoryCharLimit = 2200;
 export const defaultUserCharLimit = 1400;

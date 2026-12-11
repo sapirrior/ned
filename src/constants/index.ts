@@ -1,5 +1,6 @@
 export {
   canonicalProviderIds,
+  defaultAutomodModel,
   defaultEffort,
   defaultFallbackContextTokens,
   defaultMaxActiveWorkers,

@@ -1,6 +1,7 @@
 import type { AgentReasoningLevel } from "@amaranthic/hernex";
 import { z } from "zod";
 import {
+  defaultAutomodModel,
   defaultEffort,
   defaultMaxActiveWorkers,
   defaultMaxTasks,
@@ -45,6 +46,7 @@ export const nedSettingsSchema = z
       .trim()
       .min(1, "media_model must not be empty")
       .default(defaultMediaModel),
+    automod_model: z.string().trim().min(1, "automod_model must not be empty"),
     effort: z.enum(reasoningTuple),
     channels: z.record(z.string(), z.unknown()),
     memory_char_limit: z.number().int().positive().max(100_000),
@@ -88,6 +90,7 @@ export function createDefaultSettings(): NedSettings {
     schema_version: defaultSchemaVersion,
     model: defaultModel,
     media_model: defaultMediaModel,
+    automod_model: defaultAutomodModel,
     effort: defaultEffort,
     channels: {},
     memory_char_limit: defaultMemoryCharLimit,

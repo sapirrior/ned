@@ -1,6 +1,7 @@
 import { chmod, mkdir, rename, rm } from "node:fs/promises";
 import { dirname } from "node:path";
 import {
+  defaultAutomodModel,
   defaultEffort,
   defaultMediaModel,
   defaultMemoryCharLimit,
@@ -42,6 +43,7 @@ function buildBootstrapSettings(
     schema_version: defaultSchemaVersion,
     model: env.NED_MODEL?.trim() || defaultModel,
     media_model: env.NED_MEDIA_MODEL?.trim() || defaultMediaModel,
+    automod_model: env.NED_AUTOMOD_MODEL?.trim() || defaultAutomodModel,
     effort: env.NED_EFFORT?.trim() || defaultEffort,
     memory_char_limit:
       parseOptionalPositiveInt(env.NED_MEMORY_CHAR_LIMIT) ??
