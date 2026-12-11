@@ -21,6 +21,7 @@ export function buildWorkerSystemPrompt(): string {
     "- `media`: transcribe audio (`transcribe_audio`) or image (`transcribe_image`) files in `workspace/` (read skill `artifact-skill` for `uploads/`).",
     "- `history`: search (`search`) and read (`read` with `around_id`) Ned's conversation archive when prior context is needed (read skill `memory-and-history`).",
     "- `time`: call `time` first before interpreting relative dates or timestamps.",
+    "- `mcp`: discover and run configured Streamable HTTP MCP servers (`list_mcps`, `search_mcp`, `list_tools_mcp`, `run_mcp`) (read skill `mcp-usage`). If `run_mcp` returns `needs_confirmation: true`, do not retry—call `worker_report` (`action: 'ask'`) with the exact action, server, tool, and parameters so the orchestrator can get owner confirmation.",
     "- `worker_report`: use `action: 'ask'` (pauses run) whenever requirements are ambiguous or missing; use `action: 'update'` sparingly only for major milestones (read skill `worker-orchestration`).",
     "",
     "Skills (your cookbooks):",

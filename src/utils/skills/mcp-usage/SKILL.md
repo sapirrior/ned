@@ -1,0 +1,21 @@
+---
+name: mcp-usage
+description: Discover and safely execute configured Streamable HTTP MCP tools (`list_mcps`, `search_mcp`, `list_tools_mcp`, `run_mcp`) with Automod confirmation handling.
+---
+
+# MCP Usage Cookbook
+
+1. **Discover before running**
+   - Use `list_mcps` or `search_mcp` (`query`) to find the right `server_id`.
+   - Use `list_tools_mcp` (`server_id`) to inspect exact `tool_name`s, descriptions, and `inputSchema`s before calling `run_mcp`.
+
+2. **Executing `run_mcp`**
+   - Pass exact `server_id`, `tool_name`, and schema-compliant `arguments`.
+   - `run_mcp` is checked by Automod before execution:
+     - Read-only queries run immediately when clearly read-only.
+     - Side-effecting or unrequested actions return `needs_confirmation: true` with an `approval_id`.
+
+3. **When `needs_confirmation: true`**
+   - **Never** retry `run_mcp` immediately or work around the block.
+   - **Main agent:** Ask the owner once, clearly naming the exact MCP server, tool, and key target/parameters, and invite them to confirm (e.g., `"do it"` or `"yes"`). Once they confirm, retry the exact same `run_mcp` call.
+   - **Background worker:** Call `worker_report` (`action: "ask"`) with the exact server, tool, and parameters so the orchestrator can ask the owner and resume you with approval.

@@ -124,6 +124,7 @@ On your very first boot, if `<NED_HOME>/settings.json` doesn't exist, Ned reads 
 
 - `NED_MODEL` (-> `model`, default `"dummy"`)
 - `NED_MEDIA_MODEL` (-> `media_model`, default `"dummy_multimodel"`)
+- `NED_AUTOMOD_MODEL` (-> `automod_model`, default `"dummy_automod"`)
 - `NED_EFFORT` (-> `effort`, default `"medium"`)
 - `NED_MEMORY_CHAR_LIMIT` (-> `memory_char_limit`, default `2200`)
 - `NED_USER_CHAR_LIMIT` (-> `user_char_limit`, default `1400`)
@@ -134,7 +135,7 @@ Discord channel bootstrap variables (persisted under `channels.discord` when `ch
 - `NED_MASTER_DISCORD_ID` (required to enable the Discord channel -> `channels.discord.owner_id`)
 - `NED_COMMAND_PREFIX` (-> `channels.discord.command_prefix`, default `"!"`)
 
-**Important:** Once `settings.json` exists, non-secret env vars **do not override** it on restart. To change settings later, either use chat commands (`!model`, `!mediamodel`, `!effort`) or edit `settings.json` directly and restart Ned.
+**Important:** Once `settings.json` exists, non-secret env vars **do not override** it on restart. To change settings later, either use chat commands (`!model`, `!mediamodel`, `!automodmodel`, `!effort`) or edit `settings.json` directly and restart Ned.
 
 ---
 
@@ -147,6 +148,7 @@ Located at `<NED_HOME>/settings.json` (permissions `0600`):
   "schema_version": 1,
   "model": "google/gemini-2.5-flash",
   "media_model": "dummy_multimodel",
+  "automod_model": "dummy_automod",
   "effort": "medium",
   "channels": {
     "discord": {
@@ -193,6 +195,8 @@ Everything Ned stores lives in one folder (`./.ned` by default, or `NED_HOME_DIR
   model_catalog.json  # Cached models.dev context limits (refreshed every 24h)
   tasks.json          # Scheduled one-time and recurring tasks
   workers.json        # Background worker registry and status metadata
+  mcp_config.json     # Optional Streamable HTTP MCP server configs (use $ENV_VAR for tokens)
+  approvals.json      # HMAC-signed pending MCP approvals & consumed confirmation refs
   history.db          # SQLite + FTS5 searchable message history
   thread/             # Hernex main conversation transcript
   worker-threads/     # Isolated Hernex transcripts for background workers
@@ -206,7 +210,7 @@ Everything Ned stores lives in one folder (`./.ned` by default, or `NED_HOME_DIR
 ```
 
 > **Important — What NOT to Edit by Hand:**
-> Inside `<NED_HOME>`, **only `settings.json`**, files inside `workspace/`, and skill folders inside `skills/` should be edited manually. **Do not** manually modify, rename, or delete files in `thread/`, `worker-threads/`, `workers.json`, or `history.db` — thread directories are managed by Hernex and `history.db` is an active SQLite database, and even a single wrong edit can corrupt your state.
+> Inside `<NED_HOME>`, **only `settings.json`**, `mcp_config.json`, files inside `workspace/`, and skill folders inside `skills/` should be edited manually. **Do not** manually modify, rename, or delete `approvals.json`, `.approval_key`, `thread/`, `worker-threads/`, `workers.json`, or `history.db` — tampering with `approvals.json` resets all pending approvals, thread directories are managed by Hernex, and `history.db` is an active SQLite database.
 
 ### Backing Up or Moving to Another VPS
 
