@@ -20,8 +20,8 @@ const approvalSchemaVersion = 1;
 const approvalTtlMs = 30 * 60 * 1000;
 const maxPendingApprovals = 20;
 const maxConsumedRefs = 200;
-const maxProposalTextChars = 1500;
-const maxToolDescriptionChars = 1000;
+const maxProposalTextChars = 2_000;
+const maxToolDescriptionChars = 1_500;
 
 export interface PendingApprovalRecord {
   readonly id: string;

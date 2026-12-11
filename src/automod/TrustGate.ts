@@ -12,9 +12,10 @@ import type {
   AutomodPendingProposal,
 } from "./Automod.ts";
 
-const maxOwnerWindowMessages = 10;
-const maxMessagePreviewChars = 1500;
-const maxReplyToPreviewChars = 1000;
+const maxOwnerWindowMessages = 20;
+const maxMessagePreviewChars = 3_000;
+const maxReplyToPreviewChars = 2_000;
+const maxReplyToRecentMessages = 2;
 
 export interface TrustGateSnapshot extends WorkerTrustSnapshot {
   readonly latestAssistantProposal?: string;
@@ -45,10 +46,12 @@ function sha256Hex(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
 }
 
-function truncateText(text: string, maxChars: number): string {
+function excerptText(text: string, maxChars: number): string {
   const trimmed = text.trim();
-  if (trimmed.length <= maxChars) return trimmed;
-  return `${trimmed.slice(0, maxChars - 3)}...`;
+  const chars = Array.from(trimmed);
+  if (chars.length <= maxChars) return trimmed;
+  const half = Math.floor(maxChars / 2);
+  return `${chars.slice(0, half).join("")}\n...\n${chars.slice(-half).join("")}`;
 }
 
 function isShortConfirmationText(text: string): boolean {
@@ -121,18 +124,24 @@ export class TrustGate {
         ? []
         : snapshot.ownerMessages.slice(-maxOwnerWindowMessages);
 
+    const replyToStartIndex = Math.max(
+      0,
+      windowEntries.length - maxReplyToRecentMessages,
+    );
     const ownerMessages: AutomodOwnerMessage[] = windowEntries.map(
       (entry, index) => {
         const canAuthorize =
           !consumedKeys.has(entry.key) && entry.text.trim().length > 0;
+        const includeReplyTo =
+          index >= replyToStartIndex && Boolean(entry.replyTo?.trim());
         return {
           ...(canAuthorize ? { source: `message:${index}` } : {}),
           key: entry.key,
           at: entry.at,
-          text: truncateText(entry.text, maxMessagePreviewChars),
+          text: excerptText(entry.text, maxMessagePreviewChars),
           can_authorize: canAuthorize,
-          ...(entry.replyTo?.trim()
-            ? { reply_to: truncateText(entry.replyTo, maxReplyToPreviewChars) }
+          ...(includeReplyTo
+            ? { reply_to: excerptText(entry.replyTo!, maxReplyToPreviewChars) }
             : {}),
         };
       },

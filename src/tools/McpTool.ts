@@ -160,7 +160,12 @@ export function createMcpTool(
                   guidance:
                     "Do not retry yet. Ask the owner explicitly to confirm this exact MCP action and target (e.g., reply 'do it' or 'yes'). If running inside a background worker, call worker_report with action 'ask'.",
                 }
-              : {}),
+              : !auth.unconfigured
+                ? {
+                    guidance:
+                      "You may retry once if this looks like a transient Automod schema or timeout error, but do not retry many times—report the failure if it persists.",
+                  }
+                : {}),
           };
         }
 

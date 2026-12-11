@@ -514,7 +514,7 @@ export class NedEngine implements TurnDispatcher {
     const ownerMessages: TrustMessageEntry[] = [];
     let lastAssistantText: string | undefined;
 
-    const rows = this.history?.readRange({ limit: 40 }) ?? [];
+    const rows = this.history?.readRange({ limit: 80 }) ?? [];
     for (const row of rows) {
       if (row.role === "assistant" && row.content.trim()) {
         lastAssistantText = row.content;
@@ -573,7 +573,7 @@ export class NedEngine implements TurnDispatcher {
     return {
       capturedAtUtc: new Date().toISOString(),
       originSource: this.running ? this.activeTurnOrigin : "turn",
-      ownerMessages: ownerMessages.slice(-10),
+      ownerMessages: ownerMessages.slice(-20),
       ...((this.activeLatestAssistantText ?? lastAssistantText)
         ? {
             latestAssistantProposal:

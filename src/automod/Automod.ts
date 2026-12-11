@@ -5,9 +5,9 @@ import { buildAutomodSystemPrompt } from "../prompts/index.ts";
 import { logger } from "../utils/index.ts";
 
 const automodTimeoutMs = 90_000;
-const maxReasonChars = 300;
-const maxArgsPreviewChars = 8_000;
-const maxSchemaPreviewChars = 4_000;
+const maxReasonChars = 1_000;
+const maxArgsPreviewChars = 24_000;
+const maxSchemaPreviewChars = 12_000;
 
 export interface ResolvedAutomodProvider {
   readonly modelId: string;
@@ -79,9 +79,14 @@ const automodResponseSchema = z
 
 function truncateJson(value: unknown, maxChars: number): string {
   const serialized = JSON.stringify(value ?? {}, null, 2);
-  if (serialized.length <= maxChars) return serialized;
-  return `${serialized.slice(0, maxChars)}\n...[truncated]`;
+  const chars = Array.from(serialized);
+  if (chars.length <= maxChars) return serialized;
+  const half = Math.floor(maxChars / 2);
+  return `${chars.slice(0, half).join("")}\n...[truncated]...\n${chars.slice(-half).join("")}`;
 }
+
+const transientAutomodHint =
+  "(this may be caused by an Automod model schema mismatch or timeout; retrying once may fix it, do not retry many times)";
 
 function extractJsonObject(raw: string): string {
   const trimmed = raw.trim();
@@ -225,16 +230,21 @@ export class Automod {
       const parsedJson = JSON.parse(extractJsonObject(rawResponse));
       const validated = automodResponseSchema.safeParse(parsedJson);
       if (!validated.success) {
-        logger.warn("Automod returned schema-invalid JSON (fail-closed).", {
-          subsystem: "automod",
-        });
+        const issues = validated.error.issues
+          .map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`)
+          .join("; ");
+        logger.warn(
+          `Automod returned schema-invalid JSON (fail-closed): ${issues}`,
+          {
+            subsystem: "automod",
+          },
+        );
         return {
           allow: false,
           source: null,
           retirePendingId: null,
           errored: true,
-          reason:
-            "Automod returned an invalid decision; execution blocked (fail-closed).",
+          reason: `Automod returned an invalid decision; execution blocked ${transientAutomodHint}.`,
         };
       }
 
@@ -257,7 +267,7 @@ export class Automod {
         source: null,
         retirePendingId: null,
         errored: true,
-        reason: `Automod check failed (${err instanceof Error ? err.message : String(err)}); execution blocked (fail-closed).`,
+        reason: `Automod check failed (${err instanceof Error ? err.message : String(err)}); execution blocked ${transientAutomodHint}.`,
       };
     } finally {
       clearTimeout(timer);
