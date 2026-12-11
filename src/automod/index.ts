@@ -1,0 +1,25 @@
+export {
+  ApprovalStore,
+  type ConsumedApprovalRef,
+  type PendingApprovalRecord,
+  type SavePendingApprovalInput,
+  resolveApprovalKeyPath,
+  resolveApprovalsPath,
+} from "./ApprovalStore.ts";
+export {
+  Automod,
+  type AutomodEvaluationInput,
+  type AutomodJudgeFn,
+  type AutomodOptions,
+  type AutomodOwnerMessage,
+  type AutomodPendingProposal,
+  type AutomodProposedTool,
+  type AutomodVerdict,
+  type ResolvedAutomodProvider,
+} from "./Automod.ts";
+export {
+  TrustGate,
+  type TrustGateDecision,
+  type TrustGateOptions,
+  type TrustGateSnapshot,
+} from "./TrustGate.ts";
