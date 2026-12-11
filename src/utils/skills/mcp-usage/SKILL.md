@@ -10,7 +10,7 @@ description: Discover and safely execute configured Streamable HTTP MCP tools (`
    - Use `list_tools_mcp` (`server_id`) to inspect exact `tool_name`s, descriptions, and `inputSchema`s before calling `run_mcp`.
 
 2. **Executing `run_mcp`**
-   - Pass exact `server_id`, `tool_name`, and schema-compliant `arguments`.
+   - Remote MCP tools are **never** registered as top-level tools—always call `mcp` with `action: "run_mcp"`, `server_id`, `tool_name`, and schema-compliant `arguments`.
    - `run_mcp` is checked by Automod before execution:
      - Read-only queries run immediately when clearly read-only.
      - Side-effecting or unrequested actions return `needs_confirmation: true` with an `approval_id`.
