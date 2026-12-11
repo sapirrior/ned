@@ -2,9 +2,11 @@ export type LogLevel = "debug" | "info" | "warn" | "error";
 
 export type LogSubsystem =
   | "app"
+  | "automod"
   | "channels"
   | "engine"
   | "tool"
+  | "mcp"
   | "tasks"
   | "workers"
   | "workspace"
