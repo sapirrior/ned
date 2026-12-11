@@ -83,10 +83,10 @@ export interface McpManagerOptions {
   readonly maxToolPages?: number;
 }
 
-const defaultMcpTimeoutMs = 30_000;
-const defaultMcpMaxOutputChars = 32_000;
+const defaultMcpTimeoutMs = 60_000;
+const defaultMcpMaxOutputChars = 50_000;
 const defaultMaxToolPages = 20;
-const toolCacheTtlMs = 5 * 60 * 1000;
+const toolCacheTtlMs = 30 * 60 * 1000;
 
 function normalizeText(value: string): string {
   return value
