@@ -208,6 +208,14 @@ export class TrustGate {
       };
     }
 
+    if (verdict.errored) {
+      return {
+        allowed: false,
+        needsConfirmation: false,
+        reason: verdict.reason,
+      };
+    }
+
     const exactMatchingPending: PendingApprovalRecord | undefined =
       activePending.find(
         (entry) =>

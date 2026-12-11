@@ -4,7 +4,7 @@ import { defaultAutomodModel } from "../constants/index.ts";
 import { buildAutomodSystemPrompt } from "../prompts/index.ts";
 import { logger } from "../utils/index.ts";
 
-const automodTimeoutMs = 20_000;
+const automodTimeoutMs = 90_000;
 const maxReasonChars = 300;
 const maxArgsPreviewChars = 8_000;
 const maxSchemaPreviewChars = 4_000;
@@ -58,6 +58,7 @@ export interface AutomodVerdict {
   readonly retirePendingId: string | null;
   readonly reason: string;
   readonly unconfigured?: boolean;
+  readonly errored?: boolean;
 }
 
 export type AutomodJudgeFn = (input: {
@@ -147,7 +148,8 @@ export class Automod {
         allow: false,
         source: null,
         retirePendingId: null,
-        reason: "Automod provider is not ready; confirmation required.",
+        errored: true,
+        reason: "Automod provider is not ready; execution blocked.",
       };
     }
 
@@ -230,8 +232,9 @@ export class Automod {
           allow: false,
           source: null,
           retirePendingId: null,
+          errored: true,
           reason:
-            "Automod returned an invalid decision; confirmation required.",
+            "Automod returned an invalid decision; execution blocked (fail-closed).",
         };
       }
 
@@ -253,7 +256,8 @@ export class Automod {
         allow: false,
         source: null,
         retirePendingId: null,
-        reason: "Automod check could not complete; confirmation required.",
+        errored: true,
+        reason: `Automod check failed (${err instanceof Error ? err.message : String(err)}); execution blocked (fail-closed).`,
       };
     } finally {
       clearTimeout(timer);

@@ -292,4 +292,44 @@ describe("TrustGate, Automod & McpTool", () => {
     expect(decision.allowed).toBe(false);
     expect(getCallCount()).toBe(0);
   });
+
+  test("fails closed with needs_confirmation=false when Automod judge throws or times out", async () => {
+    const home = await makeTempHome();
+    const { manager, getCallCount } = await createTestMcpManager(home);
+    const approvalStore = new ApprovalStore(home);
+
+    const automod = new Automod({
+      resolveProvider: () => ({
+        modelId: "openai/gpt-4.1-mini",
+        apiKey: "k",
+        baseUrl: "https://api.openai.com/v1",
+      }),
+      judge: async () => {
+        throw new Error("Automod timed out.");
+      },
+    });
+
+    const gate = new TrustGate({
+      scope: "main",
+      mcpManager: manager,
+      approvalStore,
+      automod,
+      getSnapshot: () => ({
+        capturedAtUtc: new Date().toISOString(),
+        originSource: "turn",
+        ownerMessages: [],
+      }),
+    });
+
+    const tool = createMcpTool({ mcpManager: manager, trustGate: gate });
+    const res = await tool.execute(
+      { action: "run_mcp", server_id: "github", tool_name: "list_issues" },
+      testToolContext("c-err"),
+    );
+
+    expect(res.ok).toBe(false);
+    expect(res.needs_confirmation).toBe(false);
+    expect(res.error).toMatch(/Automod timed out/i);
+    expect(getCallCount()).toBe(0);
+  });
 });
