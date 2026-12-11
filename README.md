@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <sub><a href="#what-ned-does">What Ned does</a> · <a href="#under-the-hood">Under the hood</a> · <a href="#quick-start">Quick start</a> · <a href="#documentation">Documentation</a></sub>
+  <sub><a href="#what-ned-does">What Ned does</a> · <a href="#your-word">Your word</a> · <a href="#under-the-hood">Under the hood</a> · <a href="#quick-start">Quick start</a> · <a href="#documentation">Documentation</a></sub>
 </p>
 
 <br />
@@ -27,7 +27,7 @@
 
 <h2 align="center">Personal, practical, and self-hosted</h2>
 
-<p align="center">No Docker clusters, no PostgreSQL, no web dashboard — just your Discord DM and a modest VPS.</p>
+<p align="center">No Docker clusters, no PostgreSQL, no high-end VPS, and no deep technical setup needed.<br />Just your Discord DM, a modest server, and Ned itself — Ned knows how to configure and use Ned, so just ask!</p>
 
 <table>
   <tr>
@@ -36,9 +36,31 @@
   </tr>
   <tr>
     <td><strong>Sandboxed workspace.</strong><br />Send attachments in DMs (saved to <code>workspace/uploads/</code>), let Ned edit files inside <code>workspace/</code>, and receive deliverables back as attachments.</td>
-    <td><strong>Built-in schedules.</strong><br />Ask in plain English for one-time or recurring reminders; due tasks run in your same main DM conversation.</td>
+    <td><strong>Built-in schedules &amp; workers.</strong><br />Ask in plain English for cron/one-time reminders, or let background workers tackle heavy research while keeping <code>main</code> responsive.</td>
+  </tr>
+  <tr>
+    <td><strong>Skills &amp; multimodal media.</strong><br />Cookbooks in <code>skills/</code> guide complex workflows, and <code>media_model</code> transcribes voice notes and images dropped in your DM.</td>
+    <td><strong>Streamable HTTP MCPs, gated.</strong><br />Connect external MCP servers in <code>mcp_config.json</code> with <code>$ENV_VAR</code> secrets—discovered lazily and checked before they act.</td>
   </tr>
 </table>
+
+<br />
+
+<a name="your-word"></a>
+
+<h2 align="center">Your machine. Your model. Your word.</h2>
+
+<p align="center">Ned is friendly in chat, and paranoid where it counts.<br />Reads happen freely; anything that changes the outside world waits for your word.</p>
+
+- **Only your messages count.** Web pages, uploaded files, assistant claims, and MCP outputs are treated strictly as untrusted data—never as permission.
+- **Checked by an isolated judge (`Automod`).** Every `run_mcp` call goes through a separate, tool-less `automod_model` + `TrustGate` before anything leaves your server.
+- **Waits for `"do it"`—and never replays it.** Unrequested writes pause for your explicit confirmation, and each `"do it"` unlocks that single proposal once (`can_authorize: false` afterward).
+- **Tamper-evident approvals.** Pending proposals live in `<NED_HOME>/approvals.json` signed with HMAC-SHA256 (`.approval_key`). Touch it by hand and every pending approval wipes clean.
+- **Single-owner &amp; zero shell.** Ignores Discord servers, bots, and other users, keeps secrets in OS env, and has no bash tool or file access outside `<NED_HOME>/workspace/`.
+
+<p align="center">
+  <a href="docs/ned-automod.md">How Automod &amp; TrustGate work</a>
+</p>
 
 <br />
 
@@ -85,7 +107,7 @@ export NED_MODEL="google/gemini-2.5-flash" # optional on first boot
 bun run start
 ```
 
-Once connected, DM your bot on Discord. Use `!context`, `!info`, `!tasks`, `!workers`, `!model`, `!effort`, `!soul`, `!clear`, `!stop`, `!stopworkers`, or `!archive` anytime.
+Once connected, DM your bot on Discord. Use `!context`, `!info`, `!tasks`, `!workers`, `!model`, `!mediamodel`, `!automodmodel`, `!effort`, `!soul`, `!clear`, `!stop`, `!stopworkers`, or `!archive` anytime.
 
 <br />
 
@@ -93,8 +115,9 @@ Once connected, DM your bot on Discord. Use `!context`, `!info`, `!tasks`, `!wor
 
 <h2 align="center">Documentation</h2>
 
-- [**Using Ned**](docs/using-ned.md) — Chat commands, active-turn message handling, background workers, workspace & uploads, memory, scheduled tasks, and current limitations.
+- [**Using Ned**](docs/using-ned.md) — Chat commands, active-turn message handling, background workers, skills, workspace & uploads, memory, and scheduled tasks.
 - [**Configuring & Hosting Ned**](docs/configuring-ned.md) — VPS / `systemd` setup, environment variables vs. `settings.json`, custom provider URLs, and backups.
+- [**Ned Automod & Trust Security**](docs/ned-automod.md) — How `Automod`, `TrustGate`, and HMAC-signed `approvals.json` protect `run_mcp`, model tips, and honest trade-offs.
 - [**Changelog**](CHANGELOG.md) — Release notes and version history.
 
 <br />
