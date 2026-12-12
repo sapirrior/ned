@@ -29,6 +29,17 @@ export interface TrustGateOptions {
   readonly getSnapshot: () => TrustGateSnapshot;
 }
 
+export type BrowserTrustDecision =
+  | {
+      readonly allowed: true;
+      readonly source: string;
+    }
+  | {
+      readonly allowed: false;
+      readonly unconfigured?: boolean;
+      readonly reason: string;
+    };
+
 export type TrustGateDecision =
   | {
       readonly allowed: true;
@@ -97,29 +108,14 @@ export class TrustGate {
     this.getSnapshot = options.getSnapshot;
   }
 
-  async authorizeMcpCall(input: {
-    readonly serverId: string;
-    readonly toolName: string;
-    readonly arguments?: Record<string, unknown>;
-    readonly signal?: AbortSignal;
-  }): Promise<TrustGateDecision> {
-    input.signal?.throwIfAborted();
-
-    const rawArgs = input.arguments ?? {};
-    const argsJson = JSON.stringify(rawArgs);
-    const argsHash = sha256Hex(argsJson);
-
-    const toolDef: McpRemoteToolSummary | undefined =
-      await this.mcpManager.getToolDefinition(input.serverId, input.toolName, {
-        signal: input.signal,
-      });
-
-    const snapshot = this.getSnapshot();
-    const [activePending, consumedKeys] = await Promise.all([
-      this.approvalStore.getActivePending(this.scope),
-      this.approvalStore.getConsumedKeys(),
-    ]);
-
+  private buildTrustedOwnerWindow(
+    snapshot: TrustGateSnapshot,
+    consumedKeys: ReadonlySet<string>,
+  ): {
+    readonly windowEntries: readonly TrustMessageEntry[];
+    readonly ownerMessages: readonly AutomodOwnerMessage[];
+    readonly validSources: string[];
+  } {
     const windowEntries =
       snapshot.originSource === "task"
         ? []
@@ -148,6 +144,118 @@ export class TrustGate {
       },
     );
 
+    const validSources: string[] = ["read"];
+    for (const msg of ownerMessages) {
+      if (msg.can_authorize && msg.source) {
+        validSources.push(msg.source);
+      }
+    }
+
+    return { windowEntries, ownerMessages, validSources };
+  }
+
+  async authorizeBrowserAction(input: {
+    readonly action: string;
+    readonly currentUrl?: string;
+    readonly currentTitle?: string;
+    readonly snapshotExcerpt?: string;
+    readonly arguments: Record<string, unknown>;
+    readonly signal?: AbortSignal;
+  }): Promise<BrowserTrustDecision> {
+    input.signal?.throwIfAborted();
+
+    const rawArgs = input.arguments;
+    const argsJson = JSON.stringify(rawArgs);
+    const snapshot = this.getSnapshot();
+    const consumedKeys = await this.approvalStore.getConsumedKeys();
+    const { ownerMessages, validSources } = this.buildTrustedOwnerWindow(
+      snapshot,
+      consumedKeys,
+    );
+
+    const verdict = await this.automod.evaluateBrowserAction({
+      turnOrigin:
+        snapshot.originSource === "turn" ? "main" : snapshot.originSource,
+      ownerMessages,
+      validSources,
+      proposedAction: {
+        action: input.action,
+        currentUrl: input.currentUrl,
+        currentTitle: input.currentTitle,
+        snapshotExcerpt: input.snapshotExcerpt,
+        arguments: rawArgs,
+      },
+      signal: input.signal,
+    });
+
+    if (verdict.unconfigured) {
+      return {
+        allowed: false,
+        unconfigured: true,
+        reason: verdict.reason,
+      };
+    }
+
+    if (verdict.errored) {
+      return {
+        allowed: false,
+        reason: verdict.reason,
+      };
+    }
+
+    const sourceValid =
+      verdict.allow &&
+      verdict.source !== null &&
+      validSources.includes(verdict.source);
+
+    if (!sourceValid) {
+      logger.info(
+        `Blocked browser action "${input.action}" (scope=${this.scope}): ${verdict.reason}`,
+        { subsystem: "automod" },
+      );
+      return {
+        allowed: false,
+        reason: verdict.reason,
+      };
+    }
+
+    this.assertUnchanged(rawArgs, argsJson, input.signal);
+    logger.info(
+      `Allowed browser action "${input.action}" (source=${verdict.source}, scope=${this.scope})`,
+      { subsystem: "automod" },
+    );
+    return { allowed: true, source: verdict.source! };
+  }
+
+  async authorizeMcpCall(input: {
+    readonly serverId: string;
+    readonly toolName: string;
+    readonly arguments?: Record<string, unknown>;
+    readonly signal?: AbortSignal;
+  }): Promise<TrustGateDecision> {
+    input.signal?.throwIfAborted();
+
+    const rawArgs = input.arguments ?? {};
+    const argsJson = JSON.stringify(rawArgs);
+    const argsHash = sha256Hex(argsJson);
+
+    const toolDef: McpRemoteToolSummary | undefined =
+      await this.mcpManager.getToolDefinition(input.serverId, input.toolName, {
+        signal: input.signal,
+      });
+
+    const snapshot = this.getSnapshot();
+    const [activePending, consumedKeys] = await Promise.all([
+      this.approvalStore.getActivePending(this.scope),
+      this.approvalStore.getConsumedKeys(),
+    ]);
+
+    const {
+      windowEntries,
+      ownerMessages,
+      validSources: baseValidSources,
+    } = this.buildTrustedOwnerWindow(snapshot, consumedKeys);
+
     const pendingProposals: AutomodPendingProposal[] = activePending.map(
       (record, index) => {
         let parsedArgs: unknown = record.arguments_json;
@@ -168,12 +276,7 @@ export class TrustGate {
       },
     );
 
-    const validSources: string[] = ["read"];
-    for (const msg of ownerMessages) {
-      if (msg.can_authorize && msg.source) {
-        validSources.push(msg.source);
-      }
-    }
+    const validSources: string[] = [...baseValidSources];
 
     const pendingConfirmers = new Map<string, TrustMessageEntry>();
     activePending.forEach((record, index) => {

@@ -1,7 +1,10 @@
 import { generateText } from "@amaranthic/hernex";
 import { z } from "zod";
 import { defaultAutomodModel } from "../constants/index.ts";
-import { buildAutomodSystemPrompt } from "../prompts/index.ts";
+import {
+  buildAutomodSystemPrompt,
+  buildBrowserAutomodSystemPrompt,
+} from "../prompts/index.ts";
 import { logger } from "../utils/index.ts";
 
 const automodTimeoutMs = 90_000;
@@ -49,6 +52,22 @@ export interface AutomodEvaluationInput {
   readonly pendingApprovals: readonly AutomodPendingProposal[];
   readonly validSources: readonly string[];
   readonly proposedTool: AutomodProposedTool;
+  readonly signal?: AbortSignal;
+}
+
+export interface AutomodProposedBrowserAction {
+  readonly action: string;
+  readonly currentUrl?: string;
+  readonly currentTitle?: string;
+  readonly snapshotExcerpt?: string;
+  readonly arguments: Record<string, unknown>;
+}
+
+export interface AutomodBrowserEvaluationInput {
+  readonly turnOrigin: "main" | "task" | "worker";
+  readonly ownerMessages: readonly AutomodOwnerMessage[];
+  readonly validSources: readonly string[];
+  readonly proposedAction: AutomodProposedBrowserAction;
   readonly signal?: AbortSignal;
 }
 
@@ -139,35 +158,6 @@ export class Automod {
   }
 
   async evaluate(input: AutomodEvaluationInput): Promise<AutomodVerdict> {
-    input.signal?.throwIfAborted();
-
-    let provider: ResolvedAutomodProvider;
-    try {
-      provider = this.resolveProvider();
-    } catch (err) {
-      logger.warn(
-        `Automod provider resolution failed (fail-closed): ${err instanceof Error ? err.message : String(err)}`,
-        { subsystem: "automod" },
-      );
-      return {
-        allow: false,
-        source: null,
-        retirePendingId: null,
-        errored: true,
-        reason: "Automod provider is not ready; execution blocked.",
-      };
-    }
-
-    if (provider.modelId === defaultAutomodModel) {
-      return {
-        allow: false,
-        source: null,
-        retirePendingId: null,
-        unconfigured: true,
-        reason: `Automod model is not configured (currently "${defaultAutomodModel}"). Set NED_AUTOMOD_MODEL or run !automodmodel <provider/model>.`,
-      };
-    }
-
     const untrustedActionPayload = [
       "<untrusted_mcp_tool_data>",
       JSON.stringify(
@@ -210,6 +200,96 @@ export class Automod {
       untrustedActionPayload,
     ].join("\n");
 
+    return await this.runJudge({
+      systemPrompt: buildAutomodSystemPrompt(),
+      userPrompt,
+      signal: input.signal,
+    });
+  }
+
+  async evaluateBrowserAction(
+    input: AutomodBrowserEvaluationInput,
+  ): Promise<AutomodVerdict> {
+    const untrustedBrowserPayload = [
+      "<untrusted_browser_data>",
+      JSON.stringify(
+        {
+          action: input.proposedAction.action,
+          current_url: input.proposedAction.currentUrl ?? "(none)",
+          current_title: input.proposedAction.currentTitle ?? "(none)",
+          snapshot_excerpt: input.proposedAction.snapshotExcerpt
+            ? truncateJson(input.proposedAction.snapshotExcerpt, 6_000)
+            : "(none)",
+          arguments_preview: truncateJson(
+            input.proposedAction.arguments,
+            maxArgsPreviewChars,
+          ),
+        },
+        null,
+        2,
+      ),
+      "</untrusted_browser_data>",
+    ].join("\n");
+
+    const trustedContextPayload = JSON.stringify(
+      {
+        turn_origin: input.turnOrigin,
+        valid_sources: input.validSources,
+        owner_messages: input.ownerMessages,
+      },
+      null,
+      2,
+    );
+
+    const userPrompt = [
+      "TRUSTED_CONTEXT:",
+      trustedContextPayload,
+      "",
+      "PROPOSED_BROWSER_ACTION:",
+      untrustedBrowserPayload,
+    ].join("\n");
+
+    return await this.runJudge({
+      systemPrompt: buildBrowserAutomodSystemPrompt(),
+      userPrompt,
+      signal: input.signal,
+    });
+  }
+
+  private async runJudge(input: {
+    readonly systemPrompt: string;
+    readonly userPrompt: string;
+    readonly signal?: AbortSignal;
+  }): Promise<AutomodVerdict> {
+    input.signal?.throwIfAborted();
+
+    let provider: ResolvedAutomodProvider;
+    try {
+      provider = this.resolveProvider();
+    } catch (err) {
+      logger.warn(
+        `Automod provider resolution failed (fail-closed): ${err instanceof Error ? err.message : String(err)}`,
+        { subsystem: "automod" },
+      );
+      return {
+        allow: false,
+        source: null,
+        retirePendingId: null,
+        errored: true,
+        reason: "Automod provider is not ready; execution blocked.",
+      };
+    }
+
+    if (provider.modelId === defaultAutomodModel) {
+      return {
+        allow: false,
+        source: null,
+        retirePendingId: null,
+        unconfigured: true,
+        reason: `Automod model is not configured (currently "${defaultAutomodModel}"). Set NED_AUTOMOD_MODEL or run !automodmodel <provider/model>.`,
+      };
+    }
+
     const timeoutController = new AbortController();
     const timer = setTimeout(() => {
       timeoutController.abort(new Error("Automod timed out."));
@@ -222,8 +302,8 @@ export class Automod {
     try {
       const rawResponse = await this.judge({
         provider,
-        systemPrompt: buildAutomodSystemPrompt(),
-        userPrompt,
+        systemPrompt: input.systemPrompt,
+        userPrompt: input.userPrompt,
         signal: combinedSignal,
       });
 

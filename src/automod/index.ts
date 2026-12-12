@@ -11,17 +11,20 @@ export {
 } from "./ApprovalStore.ts";
 export {
   Automod,
+  type AutomodBrowserEvaluationInput,
   type AutomodEvaluationInput,
   type AutomodJudgeFn,
   type AutomodOptions,
   type AutomodOwnerMessage,
   type AutomodPendingProposal,
+  type AutomodProposedBrowserAction,
   type AutomodProposedTool,
   type AutomodVerdict,
   type ResolvedAutomodProvider,
 } from "./Automod.ts";
 export {
   TrustGate,
+  type BrowserTrustDecision,
   type TrustGateDecision,
   type TrustGateOptions,
   type TrustGateSnapshot,

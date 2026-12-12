@@ -1,4 +1,7 @@
-export { buildAutomodSystemPrompt } from "./AutomodPrompt.ts";
+export {
+  buildAutomodSystemPrompt,
+  buildBrowserAutomodSystemPrompt,
+} from "./AutomodPrompt.ts";
 export { buildCompactorPrompt } from "./CompactorPrompt.ts";
 export {
   escapeXmlText,
