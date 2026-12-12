@@ -4,6 +4,8 @@ export {
   escapeXmlText,
   formatInjectedContextXml,
   formatPreTurnContext,
+  formatSkillCatalogue,
+  formatWorkerPreTurnContext,
 } from "./PromptBuilder.ts";
 export { buildSystemPrompt } from "./SystemPrompt.ts";
 export {

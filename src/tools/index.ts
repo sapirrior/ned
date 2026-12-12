@@ -14,6 +14,7 @@ export type { McpToolInput, McpToolOptions, McpToolOutput } from "./McpTool.ts";
 export {
   createSkillTool,
   ensureUserSkillsDir,
+  listSkillSummaries,
   resolveBuiltInSkillsDir,
   resolveUserSkillsDir,
   skillToolInputSchema,

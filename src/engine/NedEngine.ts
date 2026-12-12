@@ -60,6 +60,7 @@ import type { TaskRecord, TaskStore } from "../tasks/index.ts";
 import {
   ensureMemoryFiles,
   ensureUserSkillsDir,
+  listSkillSummaries,
   readAllMemories,
   type ResolvedMediaProvider,
 } from "../tools/index.ts";
@@ -368,12 +369,19 @@ export class NedEngine implements TurnDispatcher {
         hooks: {
           onAuthorizeTool: async () => ({ decision: "allow" }),
           onBeforeTurn: async () => {
-            const snapshot = await readAllMemories(this.homeDir);
+            const [snapshot, skills] = await Promise.all([
+              readAllMemories(this.homeDir),
+              listSkillSummaries({ homeDir: this.homeDir }).catch(() => []),
+            ]);
             return {
-              injectedInstructions: formatPreTurnContext(snapshot, {
-                userLimit: this.userLimit,
-                memoryLimit: this.memoryLimit,
-              }),
+              injectedInstructions: formatPreTurnContext(
+                snapshot,
+                {
+                  userLimit: this.userLimit,
+                  memoryLimit: this.memoryLimit,
+                },
+                skills,
+              ),
             };
           },
           onPostTool: async () => {

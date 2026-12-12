@@ -3,7 +3,12 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ToolExecutionContext } from "@amaranthic/hernex";
-import { createSkillTool } from "../../src/tools/index.ts";
+import {
+  formatPreTurnContext,
+  formatSkillCatalogue,
+  formatWorkerPreTurnContext,
+} from "../../src/prompts/index.ts";
+import { createSkillTool, listSkillSummaries } from "../../src/tools/index.ts";
 import { resolveContainedPath } from "../../src/utils/index.ts";
 
 let tempDir = "";
@@ -167,5 +172,69 @@ describe("SafePaths & SkillTool", () => {
     await expect(
       resolveContainedPath(join(userDir, "playbook"), "/etc/passwd"),
     ).rejects.toThrow(/Absolute/);
+  });
+
+  test("listSkillSummaries reflects newly added user skills without restart and omits bodies", async () => {
+    const builtInDir = join(tempDir, "builtin");
+    const userDir = join(tempDir, "user");
+    await mkdir(join(builtInDir, "alpha"), { recursive: true });
+    await writeFile(
+      join(builtInDir, "alpha", "SKILL.md"),
+      "---\nname: Alpha\ndescription: Built-in alpha skill.\n---\nSecret body text",
+    );
+
+    const initial = await listSkillSummaries({
+      homeDir: tempDir,
+      builtInSkillsDir: builtInDir,
+      userSkillsDir: userDir,
+    });
+    expect(initial.map((s) => s.id)).toEqual(["alpha"]);
+    expect("body" in initial[0]!).toBe(false);
+
+    await mkdir(join(userDir, "beta"), { recursive: true });
+    await writeFile(
+      join(userDir, "beta", "SKILL.md"),
+      "---\nname: Beta\ndescription: User beta skill.\n---\nBody",
+    );
+
+    const updated = await listSkillSummaries({
+      homeDir: tempDir,
+      builtInSkillsDir: builtInDir,
+      userSkillsDir: userDir,
+    });
+    expect(updated.map((s) => `${s.id}:${s.source}`)).toEqual([
+      "alpha:builtin",
+      "beta:user",
+    ]);
+  });
+
+  test("formatSkillCatalogue bounds output by character cap, escapes XML, and includes overflow note", () => {
+    const manySkills = Array.from({ length: 20 }, (_, i) => ({
+      id: `skill-${i + 1}`,
+      folder: `skill-${i + 1}`,
+      source: "user" as const,
+      name: `Skill ${i + 1}`,
+      description: `Detailed <tag> workflow description for skill number ${i + 1} with extra context so entries reach the character cap.`,
+    }));
+
+    const catalogue = formatSkillCatalogue(manySkills);
+    expect(catalogue).toContain("<available_skills>");
+    expect(catalogue).toContain("</available_skills>");
+    expect(catalogue).toContain("&lt;tag&gt;");
+    expect(catalogue).toContain("more skill(s)");
+    expect(catalogue.length).toBeLessThanOrEqual(1800);
+
+    const preTurn = formatPreTurnContext(
+      { soul: "", user: "Owner", memory: "Notes" },
+      { userLimit: 1400, memoryLimit: 2200 },
+      manySkills.slice(0, 2),
+    );
+    expect(preTurn).toContain("<available_skills>");
+    expect(preTurn).toContain("skill-1 (user)");
+
+    const workerPreTurn = formatWorkerPreTurnContext(manySkills.slice(0, 2));
+    expect(workerPreTurn).toContain("Current UTC time:");
+    expect(workerPreTurn).toContain("<available_skills>");
+    expect(workerPreTurn).not.toContain("<owner_profile");
   });
 });

@@ -381,35 +381,53 @@ export interface SkillToolOutput {
   readonly error?: string;
 }
 
-export function createSkillTool(
+async function discoverSkills(
   options: SkillToolOptions,
-): AgentTool<typeof skillToolInputSchema, SkillToolOutput> {
+): Promise<DiscoveredSkill[]> {
   const builtInDir = options.builtInSkillsDir ?? resolveBuiltInSkillsDir();
   const userDir =
     options.userSkillsDir ?? resolveUserSkillsDir(options.homeDir);
   const maxReadBytes = options.maxReadBytes ?? defaultWorkspaceMaxReadBytes;
+  const usedIds = new Set<string>();
+  const builtIn = await scanSkillsRoot(
+    builtInDir,
+    "builtin",
+    usedIds,
+    maxReadBytes,
+  );
+  const user = await scanSkillsRoot(userDir, "user", usedIds, maxReadBytes);
+  return [...builtIn, ...user];
+}
+
+function toSkillSummary(skill: DiscoveredSkill): SkillSummary {
+  return {
+    id: skill.id,
+    folder: skill.folder,
+    source: skill.source,
+    name: skill.name,
+    description: skill.description,
+  };
+}
+
+export async function listSkillSummaries(
+  options: SkillToolOptions,
+): Promise<SkillSummary[]> {
+  const discovered = await discoverSkills(options);
+  return discovered.map(toSkillSummary);
+}
+
+export function createSkillTool(
+  options: SkillToolOptions,
+): AgentTool<typeof skillToolInputSchema, SkillToolOutput> {
+  const maxReadBytes = options.maxReadBytes ?? defaultWorkspaceMaxReadBytes;
   const maxListEntries = options.maxListEntries ?? 200;
 
   async function discoverAll(): Promise<DiscoveredSkill[]> {
-    const usedIds = new Set<string>();
-    const builtIn = await scanSkillsRoot(
-      builtInDir,
-      "builtin",
-      usedIds,
-      maxReadBytes,
-    );
-    const user = await scanSkillsRoot(userDir, "user", usedIds, maxReadBytes);
-    return [...builtIn, ...user];
+    return discoverSkills(options);
   }
 
   function toSummary(skill: DiscoveredSkill): SkillSummary {
-    return {
-      id: skill.id,
-      folder: skill.folder,
-      source: skill.source,
-      name: skill.name,
-      description: skill.description,
-    };
+    return toSkillSummary(skill);
   }
 
   return {

@@ -20,9 +20,11 @@ import {
   buildWorkerSystemPrompt,
   formatInjectedContextXml,
   formatWorkerEventXml,
+  formatWorkerPreTurnContext,
   formatWorkerWakePrompt,
   type WorkerEventPayload,
 } from "../prompts/index.ts";
+import { listSkillSummaries } from "../tools/index.ts";
 import { logger, maybeCompactThread } from "../utils/index.ts";
 import type { WorkerStore } from "./WorkerStore.ts";
 
@@ -470,9 +472,14 @@ export class WorkerManager implements WorkerControl {
         instructions: buildWorkerSystemPrompt(),
         hooks: {
           onAuthorizeTool: async () => ({ decision: "allow" }),
-          onBeforeTurn: async () => ({
-            injectedInstructions: `Current UTC time: ${new Date().toISOString()}`,
-          }),
+          onBeforeTurn: async () => {
+            const skills = await listSkillSummaries({
+              homeDir: this.homeDir,
+            }).catch(() => []);
+            return {
+              injectedInstructions: formatWorkerPreTurnContext(skills),
+            };
+          },
           onPostTool: async () => {
             if (runRef.pendingMessages.length === 0) {
               return undefined;
