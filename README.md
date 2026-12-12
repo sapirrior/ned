@@ -86,7 +86,7 @@ flowchart TB
 - **Single-owner by design.** Ignores Discord servers, bots, and other users — only your configured Discord `owner_id` can talk to Ned.
 - **Secrets stay in OS env.** `NED_DISCORD_TOKEN` (used by the Discord channel) and provider API keys are never written to `settings.json`, `history.db`, or logs.
 - **No shell execution.** Ned has no terminal/bash tool and cannot access files outside `<NED_HOME>/workspace/`.
-- **Clean active-turn input.** Messages sent while Ned is running a tool are injected after that tool finishes; messages sent while streaming are ignored (use `!stop` anytime).
+- **Interrupt-and-run active turns.** Sending a new DM while Ned is busy safely stops the active turn on the same thread and immediately runs your new message (use `!stop` anytime to just cancel).
 
 <br />
 

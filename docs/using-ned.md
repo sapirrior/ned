@@ -44,10 +44,7 @@ All commands start with your configured command prefix (by default `!`) and repl
 Ned runs **one turn at a time** so replies never collide or get out of order. While idle, Ned's Discord custom status shows `Sleeping...`; while working on a turn, it rotates through active status verbs. How your message is handled depends on what Ned is doing at that exact moment:
 
 1. **Ned is idle**: Your message starts a new turn right away.
-2. **Ned is thinking or streaming text**: New messages are **ignored** (not queued for later). If you want to redirect Ned, send `!stop` to cancel the current turn and then send your new message.
-3. **Ned is running a tool** (for example, searching the web, reading a file in `workspace/`, or checking history):
-   - Any DM you send during that tool call is **captured** (up to the configured pending limit, default 2,000 characters per message / 10 items).
-   - As soon as the tool finishes, Ned automatically sees your message in context and adjusts its next step in the same turn.
+2. **Ned is busy** (thinking, streaming text, or running a tool): Ned **safely stops the active turn** on the same thread, waits for it to finish cleaning up, and immediately runs your new message as the next turn. (If you just want to cancel without sending a new prompt, send `!stop`.)
 
 ---
 
