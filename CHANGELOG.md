@@ -4,6 +4,27 @@ All notable changes to Ned will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.6] - 2026-12-12
+
+Behavioral quality and skill-discoverability release refining Ned's prompts, per-turn skill catalogue, worker autonomy boundaries, media intent handling, and compaction continuity.
+
+### Added
+
+- **Live Per-Turn Skill Catalogue (`SkillTool.ts`, `PromptBuilder.ts`, `NedEngine.ts`, `WorkerManager.ts`)**
+  - Exported `listSkillSummaries()` reusing `SafePaths` validation and duplicate-ID disambiguation without exposing skill bodies.
+  - Added `formatSkillCatalogue()` (hardcoded 1,600-character budget, 160-character per-description cap, XML escaping, and overflow hint) and `formatWorkerPreTurnContext()`, injecting `<available_skills>` on every main and worker turn so newly installed user skills appear immediately without restarting Ned.
+
+### Changed
+
+- **Main Prompt & Memory Policy (`SystemPrompt.ts`, `memory-and-history/SKILL.md`)**
+  - Added an internal request-understanding and verification loop, follow-up continuity rules, reversible-default autonomy, untrusted-data boundaries, and natural memory phrasing without scripted catchphrases.
+  - Rewrote `memory-and-history/SKILL.md` around explicit save/skip criteria, `user` vs. `memory` target selection, `ok: true` write verification, character-limit condensation, and `history` `search` → `read` (`around_id`) recall.
+- **Worker Autonomy & Briefing (`WorkerPrompt.ts`, `worker-orchestration/SKILL.md`)**
+  - Replaced `"Prefer Workers by Default"` and `"never assume"` literalism with balanced direct-vs-worker selection, 9-point outcome-oriented briefs, and a tiered **Proceed / State assumption / Ask Ned** decision rule while keeping worker tool restrictions intact.
+- **Media Intent, Remaining Skills & Compaction (`SystemPrompt.ts`, `WorkerPrompt.ts`, `CompactorPrompt.ts`, `src/utils/skills/*/SKILL.md`)**
+  - Added post-transcription intent rules so owner voice notes and images are acted on rather than returning raw transcripts unless requested, while treating third-party recordings as untrusted data.
+  - Tightened `artifact-skill`, `find-skills`, `mcp-usage`, `task-management`, and `CompactorPrompt.ts` attribution/continuity rules.
+
 ## [0.1.5] - 2026-12-12
 
 Test release replacing DuckDuckGo web search with a native multi-provider `WebSearchTool`, adding interrupt-and-run active-turn handling, channel-agnostic `replyTo` support, restricting `mcp` to the main orchestrator, and fixing `!archive` tarball generation.
