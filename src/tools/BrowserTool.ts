@@ -1,7 +1,9 @@
+import { randomUUID } from "node:crypto";
 import type { AgentTool, ToolExecutionContext } from "@amaranthic/hernex";
 import { z } from "zod";
 import type { TrustGate } from "../automod/index.ts";
-import type { BrowserManager } from "../utils/index.ts";
+import type { BrowserActionOutput, BrowserManager } from "../utils/index.ts";
+import { UploadService, type WorkspaceService } from "../workspace/index.ts";
 
 export const browserToolInputSchema = z.object({
   action: z
@@ -60,6 +62,12 @@ export const browserToolInputSchema = z.object({
     .max(15_000)
     .optional()
     .describe("Wait timeout in milliseconds for 'wait' (500..15000)."),
+  full_page: z
+    .boolean()
+    .optional()
+    .describe(
+      "For 'markdown': false (default) reads only the visible viewport; true extracts the full rendered page.",
+    ),
   max_chars: z
     .number()
     .int()
@@ -74,6 +82,7 @@ export type BrowserToolInput = z.infer<typeof browserToolInputSchema>;
 export interface BrowserToolOptions {
   readonly browserManager: BrowserManager;
   readonly trustGate: TrustGate;
+  readonly workspaceService?: WorkspaceService;
 }
 
 export interface BrowserToolOutput {
@@ -82,6 +91,8 @@ export interface BrowserToolOutput {
   readonly current_url?: string;
   readonly current_title?: string;
   readonly output?: string;
+  readonly workspace_path?: string;
+  readonly total_chars?: number;
   readonly truncated?: boolean;
   readonly error?: string;
 }
@@ -111,7 +122,48 @@ function isLikelyPasswordRef(
 export function createBrowserTool(
   options: BrowserToolOptions,
 ): AgentTool<typeof browserToolInputSchema, BrowserToolOutput> {
-  const { browserManager, trustGate } = options;
+  const { browserManager, trustGate, workspaceService } = options;
+  const uploadService = workspaceService
+    ? new UploadService({ workspace: workspaceService })
+    : undefined;
+
+  async function formatToolOutput(
+    action: BrowserToolInput["action"],
+    result: BrowserActionOutput,
+  ): Promise<BrowserToolOutput> {
+    if (result.truncated && result.fullText && uploadService) {
+      const saved = await uploadService.saveTextUpload(
+        `browser-${randomUUID()}`,
+        ".txt",
+        result.fullText,
+      );
+      const preview = Array.from(result.fullText).slice(0, 2_000).join("");
+      return {
+        ok: true,
+        action,
+        current_url: result.currentUrl,
+        current_title: result.currentTitle,
+        workspace_path: saved.path,
+        total_chars: result.fullText.length,
+        truncated: true,
+        output: [
+          `Long browser output (${result.fullText.length} chars) was saved to ${saved.path}. Use workspace(action='read', workspace_path='${saved.path}') to inspect it.`,
+          "",
+          "Preview:",
+          preview,
+        ].join("\n"),
+      };
+    }
+
+    return {
+      ok: true,
+      action,
+      current_url: result.currentUrl,
+      current_title: result.currentTitle,
+      output: result.text,
+      truncated: result.truncated,
+    };
+  }
 
   async function authorizeGatedAction(
     action: string,
@@ -174,14 +226,7 @@ export function createBrowserTool(
             url,
             context.abortSignal,
           );
-          return {
-            ok: true,
-            action: args.action,
-            current_url: result.currentUrl,
-            current_title: result.currentTitle,
-            output: result.text,
-            truncated: result.truncated,
-          };
+          return await formatToolOutput(args.action, result);
         }
 
         if (args.action === "navigate") {
@@ -205,14 +250,7 @@ export function createBrowserTool(
             { url },
             context.abortSignal,
           );
-          return {
-            ok: true,
-            action: args.action,
-            current_url: result.currentUrl,
-            current_title: result.currentTitle,
-            output: result.text,
-            truncated: result.truncated,
-          };
+          return await formatToolOutput(args.action, result);
         }
 
         if (args.action === "click") {
@@ -236,14 +274,7 @@ export function createBrowserTool(
             { ref },
             context.abortSignal,
           );
-          return {
-            ok: true,
-            action: args.action,
-            current_url: result.currentUrl,
-            current_title: result.currentTitle,
-            output: result.text,
-            truncated: result.truncated,
-          };
+          return await formatToolOutput(args.action, result);
         }
 
         if (args.action === "fill") {
@@ -277,14 +308,7 @@ export function createBrowserTool(
             { ref, value: args.value },
             context.abortSignal,
           );
-          return {
-            ok: true,
-            action: args.action,
-            current_url: result.currentUrl,
-            current_title: result.currentTitle,
-            output: result.text,
-            truncated: result.truncated,
-          };
+          return await formatToolOutput(args.action, result);
         }
 
         if (args.action === "select") {
@@ -308,14 +332,7 @@ export function createBrowserTool(
             { ref, values: [args.value] },
             context.abortSignal,
           );
-          return {
-            ok: true,
-            action: args.action,
-            current_url: result.currentUrl,
-            current_title: result.currentTitle,
-            output: result.text,
-            truncated: result.truncated,
-          };
+          return await formatToolOutput(args.action, result);
         }
 
         if (args.action === "press_key") {
@@ -339,14 +356,14 @@ export function createBrowserTool(
             { key },
             context.abortSignal,
           );
-          return {
-            ok: true,
-            action: args.action,
-            current_url: result.currentUrl,
-            current_title: result.currentTitle,
-            output: result.text,
-            truncated: result.truncated,
-          };
+          return await formatToolOutput(args.action, result);
+        }
+
+        if (args.action === "markdown" && !args.full_page) {
+          const result = await browserManager.readVisibleViewport(
+            context.abortSignal,
+          );
+          return await formatToolOutput(args.action, result);
         }
 
         const localActionMap: Record<
@@ -406,14 +423,7 @@ export function createBrowserTool(
           mapped.params,
           context.abortSignal,
         );
-        return {
-          ok: true,
-          action: args.action,
-          current_url: result.currentUrl,
-          current_title: result.currentTitle,
-          output: result.text,
-          truncated: result.truncated,
-        };
+        return await formatToolOutput(args.action, result);
       } catch (err) {
         return {
           ok: false,

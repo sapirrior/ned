@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ToolExecutionContext } from "@amaranthic/hernex";
@@ -20,6 +20,7 @@ import {
   resolveBrowserBinaryPath,
   resolveBrowserMetadataPath,
 } from "../../src/utils/index.ts";
+import { WorkspaceService } from "../../src/workspace/index.ts";
 
 let homeDir = "";
 
@@ -82,6 +83,14 @@ describe("BrowserTool & Browser Automod TrustGate", () => {
               ].join("\n"),
             };
           }
+          if (params.name === "browser_markdown") {
+            return { text: "A".repeat(17_500) };
+          }
+          if (params.name === "browser_evaluate") {
+            return {
+              text: "URL: https://docs.example.com/\nTitle: Docs\nViewport: 0..900 / 3200 px\n\n# Visible Heading",
+            };
+          }
           return { text: "filled search" };
         },
         close: async () => {},
@@ -133,7 +142,13 @@ describe("BrowserTool & Browser Automod TrustGate", () => {
       getSnapshot: () => snapshot,
     });
 
-    const tool = createBrowserTool({ browserManager, trustGate });
+    const workspaceService = new WorkspaceService({ homeDir });
+    await workspaceService.ensureInitialized();
+    const tool = createBrowserTool({
+      browserManager,
+      trustGate,
+      workspaceService,
+    });
 
     const nav = await tool.execute(
       { action: "navigate", url: "https://docs.example.com/" },
@@ -143,6 +158,23 @@ describe("BrowserTool & Browser Automod TrustGate", () => {
 
     const snap = await tool.execute({ action: "snapshot" }, dummyContext);
     expect(snap.ok).toBe(true);
+
+    const visibleMd = await tool.execute({ action: "markdown" }, dummyContext);
+    expect(visibleMd.ok).toBe(true);
+    expect(visibleMd.output).toContain("# Visible Heading");
+
+    const fullMd = await tool.execute(
+      { action: "markdown", full_page: true },
+      dummyContext,
+    );
+    expect(fullMd.ok).toBe(true);
+    expect(fullMd.truncated).toBe(true);
+    expect(fullMd.workspace_path).toMatch(/^uploads\/browser-.*\.txt$/);
+    const savedContent = await readFile(
+      join(homeDir, "workspace", fullMd.workspace_path!),
+      "utf8",
+    );
+    expect(savedContent.length).toBe(17_500);
 
     const searchFill = await tool.execute(
       { action: "fill", ref: "@e1", value: "bun test" },

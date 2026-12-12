@@ -108,6 +108,7 @@ const coreToolProviders: readonly NedToolProvider[] = [
           createBrowserTool({
             browserManager: ctx.browserManager,
             trustGate: ctx.trustGate,
+            workspaceService: ctx.workspaceService,
           }),
         ]
       : [],

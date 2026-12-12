@@ -37,34 +37,34 @@ interface ObscuraAssetSpec {
 
 const obscuraReleaseAssets: Readonly<Record<string, ObscuraAssetSpec>> = {
   "linux-x64": {
-    assetName: "obscura-x86_64-linux-no-render-stealth.tar.gz",
+    assetName: "obscura-x86_64-linux-stealth.tar.gz",
     archiveType: "tar.gz",
     binaryFileName: "obscura",
-    sha256: "1183953f5858e351ac9236df6cfa9bffd45948a9238949994d4d5c3a242ab6da",
+    sha256: "4404ed0ca6f96152a1f57aae2dc3dd41e138da16ac5182d03cdec97a2de28d2f",
   },
   "linux-arm64": {
-    assetName: "obscura-aarch64-linux-no-render-stealth.tar.gz",
+    assetName: "obscura-aarch64-linux-stealth.tar.gz",
     archiveType: "tar.gz",
     binaryFileName: "obscura",
-    sha256: "d3b1528168a499b4899c2e1b3e90d9fcffb6bae02c6e82c113f9156e6b9a2809",
+    sha256: "9095f97a6d6c6dfed88a95bc8ee2eb91d2a7d002dbe9f25d64d511a7cc7657ea",
   },
   "darwin-x64": {
-    assetName: "obscura-x86_64-macos-no-render-stealth.tar.gz",
+    assetName: "obscura-x86_64-macos-stealth.tar.gz",
     archiveType: "tar.gz",
     binaryFileName: "obscura",
-    sha256: "2c3802746e448e4e17f07abf60bc57300533f241ad95a0e56127a729b0d8af87",
+    sha256: "5631003d84d03a572804bb7e2396d141b1512d09c2571ed83ad8368cf8a9fa34",
   },
   "darwin-arm64": {
-    assetName: "obscura-aarch64-macos-no-render-stealth.tar.gz",
+    assetName: "obscura-aarch64-macos-stealth.tar.gz",
     archiveType: "tar.gz",
     binaryFileName: "obscura",
-    sha256: "af9a491f0d091cd9781258c8facfb7fbc3db227e351ec3615a29949301692d92",
+    sha256: "6b45f77a990d68713b5bbc3b36e0e2624cd5b67db8e3f7374b63983e58be0f75",
   },
   "win32-x64": {
-    assetName: "obscura-x86_64-windows-no-render-stealth.zip",
+    assetName: "obscura-x86_64-windows-stealth.zip",
     archiveType: "zip",
     binaryFileName: "obscura.exe",
-    sha256: "8869d00d1f16a1865a252a032d440d447dbe52365548b4a73adf73a40c27a556",
+    sha256: "be01f311fa7cd534d1d3eee4233868f856d3d24238d9f44f4a5c6a0a09b61646",
   },
 };
 
@@ -89,6 +89,7 @@ export interface BrowserPageState {
 
 export interface BrowserActionOutput {
   readonly text: string;
+  readonly fullText?: string;
   readonly truncated: boolean;
   readonly currentUrl?: string;
   readonly currentTitle?: string;
@@ -256,8 +257,73 @@ export async function validateBrowserUrl(
   return parsed;
 }
 
+const visibleViewportScript = `(() => {
+  const vh = window.innerHeight || 900;
+  const sy = Math.round(window.scrollY || 0);
+  const sh = Math.round((document.documentElement && document.documentElement.scrollHeight) || (document.body && document.body.scrollHeight) || vh);
+  const root = document.body || document.documentElement;
+  if (!root) return "URL: " + location.href + "\\nTitle: " + document.title + "\\nViewport: " + sy + ".." + (sy + vh) + " / " + sh + " px\\n(empty)";
+
+  const skipTags = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "SVG", "TEMPLATE"]);
+  const blockTags = new Set(["H1","H2","H3","H4","H5","H6","P","LI","TR","BLOCKQUOTE","PRE","DT","DD","CAPTION"]);
+  const lines = [];
+  const seen = new Set();
+
+  function isVisible(el) {
+    if (!el || skipTags.has(el.tagName)) return false;
+    const style = window.getComputedStyle(el);
+    if (!style || style.display === "none" || style.visibility === "hidden" || style.opacity === "0") return false;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 && r.height <= 0) return false;
+    return r.bottom > 0 && r.top < vh;
+  }
+
+  function formatNode(el) {
+    const tag = el.tagName;
+    if (tag === "A") {
+      const text = (el.innerText || el.textContent || "").replace(/\\s+/g, " ").trim();
+      const href = el.getAttribute("href");
+      if (text && href) return "[" + text + "](" + el.href + ")";
+    }
+    const text = (el.innerText || el.textContent || "").replace(/\\s+/g, " ").trim();
+    if (!text) return "";
+    if (/^H[1-6]$/.test(tag)) {
+      return "#".repeat(Number(tag[1])) + " " + text;
+    }
+    if (tag === "LI") return "- " + text;
+    return text;
+  }
+
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+  let node = walker.nextNode();
+  while (node) {
+    if (blockTags.has(node.tagName) && isVisible(node)) {
+      const line = formatNode(node);
+      if (line && !seen.has(line)) {
+        seen.add(line);
+        lines.push(line);
+      }
+    }
+    node = walker.nextNode();
+  }
+
+  if (lines.length === 0 && isVisible(root)) {
+    const fallback = (root.innerText || "").trim();
+    if (fallback) lines.push(fallback);
+  }
+
+  return [
+    "URL: " + location.href,
+    "Title: " + (document.title || "(untitled)"),
+    "Viewport: " + sy + ".." + (sy + vh) + " / " + sh + " px",
+    "",
+    lines.join("\\n")
+  ].join("\\n");
+})()`;
+
 function truncateBrowserText(raw: string): {
   readonly text: string;
+  readonly fullText?: string;
   readonly truncated: boolean;
 } {
   const redacted = redactSecrets(raw);
@@ -267,6 +333,7 @@ function truncateBrowserText(raw: string): {
   }
   return {
     text: `${chars.slice(0, maxOutputChars).join("")}\n...[truncated to ${maxOutputChars} chars]`,
+    fullText: redacted,
     truncated: true,
   };
 }
@@ -778,6 +845,20 @@ export class BrowserManager {
     });
   }
 
+  async readVisibleViewport(
+    signal?: AbortSignal,
+  ): Promise<BrowserActionOutput> {
+    return this.enqueue(async () => {
+      signal?.throwIfAborted();
+      await this.ensureSessionLocked();
+      return await this.runActionLocked(
+        "browser_evaluate",
+        { function: visibleViewportScript },
+        signal,
+      );
+    });
+  }
+
   async callAllowedAction(
     toolName: string,
     args: Record<string, unknown> = {},
@@ -843,7 +924,11 @@ export class BrowserManager {
       await this.enforceSingleTabLocked(client, combinedSignal);
     }
 
-    if (toolName === "browser_snapshot" || toolName === "browser_navigate") {
+    if (
+      toolName === "browser_snapshot" ||
+      toolName === "browser_navigate" ||
+      toolName === "browser_evaluate"
+    ) {
       const meta = parseSnapshotMetadata(result.text);
       if (meta.url) {
         await validateBrowserUrl(meta.url, this.dnsLookup);
@@ -863,6 +948,7 @@ export class BrowserManager {
     this.resetIdleTimer();
     return {
       text: bounded.text,
+      ...(bounded.fullText ? { fullText: bounded.fullText } : {}),
       truncated: bounded.truncated,
       currentUrl: this.pageState.url,
       currentTitle: this.pageState.title,
