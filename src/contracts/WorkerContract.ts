@@ -1,5 +1,3 @@
-import type { WorkerTrustSnapshot } from "./TrustContract.ts";
-
 export type WorkerStatus =
   "running" | "waiting" | "completed" | "failed" | "stopped" | "interrupted";
 
@@ -23,7 +21,6 @@ export interface WorkerControl {
     readonly title: string;
     readonly prompt: string;
     readonly maxSteps?: number;
-    readonly trustSnapshot?: WorkerTrustSnapshot;
   }): Promise<WorkerRecord>;
   list(): readonly WorkerRecord[];
   getStatus(id: string): Promise<{
@@ -33,7 +30,6 @@ export interface WorkerControl {
   sendMessage(input: {
     readonly id: string;
     readonly prompt: string;
-    readonly trustSnapshot?: WorkerTrustSnapshot;
   }): Promise<{
     readonly ok: boolean;
     readonly worker?: WorkerRecord;

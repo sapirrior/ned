@@ -1,5 +1,5 @@
 import { chmod, mkdir } from "node:fs/promises";
-import { ApprovalStore, Automod, TrustGate } from "../automod/index.ts";
+import { ApprovalStore, Automod } from "../automod/index.ts";
 import {
   channelDescriptors,
   ChannelManager,
@@ -127,8 +127,6 @@ export class Application {
       store: this.workerStore,
       maxActiveWorkers: settings.max_active_workers,
       defaultMaxSteps: settings.worker_max_steps,
-      onWorkerDeleted: (workerId) =>
-        approvalStore.clearScope(`worker:${workerId}`).then(() => undefined),
       resolveProvider: () => {
         const currentSettings = this.settingsStore!.getSettings();
         const model = this.engine?.model ?? currentSettings.model;
@@ -144,22 +142,10 @@ export class Application {
           reasoning,
         };
       },
-      createWorkerTools: (sink, workerContext) =>
+      createWorkerTools: (sink) =>
         createWorkerToolRegistry({
           homeDir: this.homeDir,
           historyStore: this.engine?.historyDb,
-          mcpManager,
-          ...(workerContext
-            ? {
-                trustGate: new TrustGate({
-                  scope: `worker:${workerContext.workerId}`,
-                  mcpManager,
-                  approvalStore,
-                  automod,
-                  getSnapshot: () => workerContext.getTrustSnapshot(),
-                }),
-              }
-            : {}),
           workspaceService,
           maxReadBytes: settings.workspace_max_read_bytes,
           maxUploadBytes: settings.workspace_max_upload_bytes,

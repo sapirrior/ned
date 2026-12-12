@@ -26,7 +26,7 @@ Discovery actions (`list_mcps`, `search_mcp`, `list_tools_mcp`) are read-only an
 2. **Collects only verified owner words**—up to the last **20** owner messages (`HistoryStore` + live turn / `PendingContextInbox`), with head+tail excerpts (`3,000` chars) and `reply_to` context on the latest 2 messages.
    - Previous tool outputs, web pages, files, and assistant claims are **never** treated as permission.
    - Scheduled tasks (`turn_origin: "task"`) carry **zero** live owner authorization—only clear reads can run during scheduled runs.
-3. **Loads active pending proposals** from `ApprovalStore` for the current scope (`"main"` or `"worker:<workerId>"`).
+3. **Loads active pending proposals** from `ApprovalStore` for the current scope (`"main"`).
 
 ### Layer 2: `Automod` (`src/automod/Automod.ts` & `src/prompts/AutomodPrompt.ts`)
 
@@ -44,14 +44,9 @@ Discovery actions (`list_mcps`, `search_mcp`, `list_tools_mcp`) are read-only an
 - **One-time replay protection:** Once `"do it"` unlocks proposal `x`, that message key is marked consumed (`can_authorize: false`), so it can never be reused for a different tool or target.
 - **HMAC-SHA256 tamper protection:** Every write is signed with `<NED_HOME>/.approval_key` (`0600`, excluded from `!archive`). If anyone modifies `approvals.json` by hand or deletes `.approval_key`, `ApprovalStore` logs a warning and **wipes all pending approvals immediately**.
 
-### How Background Workers Ask Permission
+### Why Workers Don't Have MCP
 
-Workers never talk to you directly:
-
-1. When Ned spawns or messages a worker, `NedToolRegistry` attaches a verified `WorkerTrustSnapshot` (your real DM history, not the worker's own prompt).
-2. If a worker tries a gated `run_mcp` call that isn't covered, `TrustGate` saves the pending proposal under `worker:<id>` and blocks it.
-3. The worker calls `worker_report` (`action: "ask"`), pausing itself and notifying Ned.
-4. Ned asks you in DM -> you reply `"do it"` -> Ned wakes the worker with `worker(action: "message", ...)` carrying your fresh verified snapshot -> the worker retries and `TrustGate` unlocks `pending:0`.
+Background workers intentionally do **not** have the `mcp` tool—they are literal execution robots limited to safe/local tools (`webSearch`, `webFetch`, `workspace`, `media`, `history`, `time`, `skill`, `worker_report`). All MCP discovery and `run_mcp` calls stay on the main orchestrator directly in front of you, avoiding background confirmation loops and shrinking the prompt-injection blast radius.
 
 ---
 

@@ -5,9 +5,3 @@ export interface TrustMessageEntry {
   readonly replyTo?: string;
   readonly isCurrentTurn?: boolean;
 }
-
-export interface WorkerTrustSnapshot {
-  readonly capturedAtUtc: string;
-  readonly originSource: "turn" | "task" | "worker";
-  readonly ownerMessages: readonly TrustMessageEntry[];
-}

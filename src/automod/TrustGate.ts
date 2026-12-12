@@ -1,8 +1,5 @@
 import { createHash } from "node:crypto";
-import type {
-  TrustMessageEntry,
-  WorkerTrustSnapshot,
-} from "../contracts/index.ts";
+import type { TrustMessageEntry } from "../contracts/index.ts";
 import type { McpManager, McpRemoteToolSummary } from "../mcp/index.ts";
 import { logger } from "../utils/index.ts";
 import type { ApprovalStore, PendingApprovalRecord } from "./ApprovalStore.ts";
@@ -17,7 +14,10 @@ const maxMessagePreviewChars = 3_000;
 const maxReplyToPreviewChars = 2_000;
 const maxReplyToRecentMessages = 2;
 
-export interface TrustGateSnapshot extends WorkerTrustSnapshot {
+export interface TrustGateSnapshot {
+  readonly capturedAtUtc: string;
+  readonly originSource: "turn" | "task" | "worker";
+  readonly ownerMessages: readonly TrustMessageEntry[];
   readonly latestAssistantProposal?: string;
 }
 

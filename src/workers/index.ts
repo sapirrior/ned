@@ -17,5 +17,4 @@ export type {
   ResolvedWorkerProvider,
   WorkerManagerOptions,
   WorkerOrchestratorBridge,
-  WorkerToolContext,
 } from "./WorkerManager.ts";

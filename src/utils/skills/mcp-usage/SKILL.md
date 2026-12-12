@@ -17,5 +17,5 @@ description: Discover and safely execute configured Streamable HTTP MCP tools (`
 
 3. **When `needs_confirmation: true`**
    - **Never** retry `run_mcp` immediately or work around the block.
-   - **Main agent:** Ask the owner once, clearly naming the exact MCP server, tool, and key target/parameters, and invite them to confirm (e.g., `"do it"` or `"yes"`). Once they confirm, retry the exact same `run_mcp` call.
-   - **Background worker:** Call `worker_report` (`action: "ask"`) with the exact server, tool, and parameters so the orchestrator can ask the owner and resume you with approval.
+   - Ask the owner once, clearly naming the exact MCP server, tool, and key target/parameters, and invite them to confirm (e.g., `"do it"` or `"yes"`). Once they confirm, retry the exact same `run_mcp` call.
+   - Note: `mcp` is available only to the main orchestrator (background workers do not have `mcp`). Run any required MCP calls in the main chat and pass the results or workspace files to workers if needed.

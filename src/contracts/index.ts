@@ -15,10 +15,7 @@ export type {
   ReplyCard,
   ReplyCardField,
 } from "./ChannelContract.ts";
-export type {
-  TrustMessageEntry,
-  WorkerTrustSnapshot,
-} from "./TrustContract.ts";
+export type { TrustMessageEntry } from "./TrustContract.ts";
 export type {
   NedWorkersInfo,
   WorkerControl,

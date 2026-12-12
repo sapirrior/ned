@@ -9,7 +9,6 @@ import type {
   TurnOutput,
   WorkerControl,
   WorkerReportSink,
-  WorkerTrustSnapshot,
 } from "../contracts/index.ts";
 import type { HistoryStore } from "../history/index.ts";
 import type { McpManager } from "../mcp/index.ts";
@@ -41,7 +40,6 @@ export interface NedToolContext {
   readonly historyStore?: HistoryStore;
   readonly taskStore?: TaskStore;
   readonly workerControl?: WorkerControl;
-  readonly getTrustSnapshot?: () => WorkerTrustSnapshot;
   readonly mcpManager?: McpManager;
   readonly trustGate?: TrustGate;
   readonly workspaceService: WorkspaceService;
@@ -52,8 +50,6 @@ export interface NedToolContext {
 export interface WorkerToolRegistryContext {
   readonly homeDir?: string;
   readonly historyStore?: HistoryStore;
-  readonly mcpManager?: McpManager;
-  readonly trustGate?: TrustGate;
   readonly workspaceService: WorkspaceService;
   readonly resolveMediaProvider?: () => ResolvedMediaProvider;
   readonly maxReadBytes?: number;
@@ -83,36 +79,7 @@ const coreToolProviders: readonly NedToolProvider[] = [
           }),
         ]
       : [],
-  (ctx) =>
-    ctx.workerControl
-      ? [
-          createWorkerTool(
-            ctx.getTrustSnapshot
-              ? {
-                  ...ctx.workerControl,
-                  maxWorkers: ctx.workerControl.maxWorkers,
-                  maxActiveWorkers: ctx.workerControl.maxActiveWorkers,
-                  spawn: (input) =>
-                    ctx.workerControl!.spawn({
-                      ...input,
-                      trustSnapshot:
-                        input.trustSnapshot ?? ctx.getTrustSnapshot!(),
-                    }),
-                  list: () => ctx.workerControl!.list(),
-                  getStatus: (id) => ctx.workerControl!.getStatus(id),
-                  sendMessage: (input) =>
-                    ctx.workerControl!.sendMessage({
-                      ...input,
-                      trustSnapshot:
-                        input.trustSnapshot ?? ctx.getTrustSnapshot!(),
-                    }),
-                  stop: (id) => ctx.workerControl!.stop(id),
-                  delete: (id) => ctx.workerControl!.delete(id),
-                }
-              : ctx.workerControl,
-          ),
-        ]
-      : [],
+  (ctx) => (ctx.workerControl ? [createWorkerTool(ctx.workerControl)] : []),
   (ctx) =>
     ctx.mcpManager && ctx.trustGate
       ? [
@@ -201,14 +168,6 @@ export function createWorkerToolRegistry(
         workspace: ctx.workspaceService,
         maxBytes: ctx.maxUploadBytes,
         resolveProvider: ctx.resolveMediaProvider,
-      }),
-    );
-  }
-  if (ctx.mcpManager && ctx.trustGate) {
-    registry.register(
-      createMcpTool({
-        mcpManager: ctx.mcpManager,
-        trustGate: ctx.trustGate,
       }),
     );
   }

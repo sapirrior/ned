@@ -38,7 +38,7 @@ Delegating keeps the main chat responsive so the owner can keep talking to you w
 
 - **Isolated context**: Each worker runs in its own persisted thread with **no persona**, **no working memory** (`SOUL.md`, `USER.md`, `MEMORY.md`), and **no access** to the main chat history unless it searches with `history`.
 - **Available tools**: `webSearch`, `webFetch`, `workspace`, `media`, `skill`, `history`, `time`, and `worker_report` (`ask` / `update`).
-- **Unavailable tools**: Workers do **not** have `memory`, `task`, `worker`, or `artifact`. They cannot send files directly to the owner—they must save deliverables in `workspace/` and cite the exact relative `workspace_path` in their final summary so **you (Ned, the orchestrator)** can send them with the `artifact` tool.
+- **Unavailable tools**: Workers do **not** have `memory`, `task`, `worker`, `mcp`, or `artifact`. They cannot send files directly to the owner or run MCP servers—they must save deliverables in `workspace/` and cite the exact relative `workspace_path` in their final summary so **you (Ned, the orchestrator)** can send them with `artifact` or run any needed `mcp` actions directly in front of the owner.
 
 ## How to Brief a Worker (`action: 'spawn'`)
 

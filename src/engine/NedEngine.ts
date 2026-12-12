@@ -36,7 +36,6 @@ import type {
   TrustMessageEntry,
   TurnOutput,
   WorkerControl,
-  WorkerTrustSnapshot,
 } from "../contracts/index.ts";
 import {
   createHistoryStore,
@@ -310,7 +309,6 @@ export class NedEngine implements TurnDispatcher {
         historyStore: this.history,
         taskStore: options.taskStore,
         workerControl: options.workerControl,
-        getTrustSnapshot: () => this.getWorkerTrustSnapshot(),
         mcpManager: this.mcpManager,
         trustGate: this.trustGate,
         workspaceService: this.workspace,
@@ -580,16 +578,6 @@ export class NedEngine implements TurnDispatcher {
               this.activeLatestAssistantText ?? lastAssistantText,
           }
         : {}),
-    };
-  }
-
-  getWorkerTrustSnapshot(): WorkerTrustSnapshot {
-    const { capturedAtUtc, originSource, ownerMessages } =
-      this.getTrustGateSnapshot();
-    return {
-      capturedAtUtc,
-      originSource,
-      ownerMessages,
     };
   }
 

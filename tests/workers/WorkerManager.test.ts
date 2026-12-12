@@ -90,6 +90,7 @@ describe("WorkerManager & createWorkerToolRegistry", () => {
     expect(names).not.toContain("worker");
     expect(names).not.toContain("task");
     expect(names).not.toContain("artifact");
+    expect(names).not.toContain("mcp");
   });
 
   test("spawns in background, persists thread on disk, delivers when idle, supports wakeup message and clean delete", async () => {
