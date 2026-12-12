@@ -11,6 +11,7 @@ export type {
   InboundAttachment,
   InboundMessage,
   InboundOutcome,
+  InboundReplyContext,
   ParsedCommand,
   ReplyCard,
   ReplyCardField,

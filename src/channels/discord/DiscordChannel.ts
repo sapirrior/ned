@@ -18,6 +18,7 @@ import type {
   ChannelHost,
   ChannelLimits,
   InboundAttachment,
+  InboundReplyContext,
   TurnOutput,
 } from "../../contracts/index.ts";
 import { logger } from "../../utils/index.ts";
@@ -318,6 +319,19 @@ export class DiscordChannel implements ChannelAdapter {
       open: createDiscordAttachmentOpener(att.url),
     }));
 
+    let replyTo: InboundReplyContext | undefined;
+    if (message.reference?.messageId) {
+      const referenced = await message.fetchReference().catch(() => null);
+      const refText = referenced?.content?.trim();
+      if (referenced && refText) {
+        replyTo = {
+          messageRef: referenced.id,
+          author: referenced.author.bot ? "assistant" : "owner",
+          text: refText,
+        };
+      }
+    }
+
     const typingTimer = this.startTypingLoop(dmChannel);
     try {
       await this.host.submitOwnerMessage(
@@ -325,6 +339,7 @@ export class DiscordChannel implements ChannelAdapter {
           messageRef: message.id,
           text: content,
           attachments,
+          ...(replyTo ? { replyTo } : {}),
         },
         this.createTurnOutput(dmChannel),
       );

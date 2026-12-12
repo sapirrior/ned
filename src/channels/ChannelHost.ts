@@ -11,9 +11,15 @@ import type {
 import type { TurnCoordinator } from "../engine/index.ts";
 import { logger } from "../utils/index.ts";
 import {
+  type FailedUploadRecord,
   formatOwnerMessageWithUploads,
+  type FormattedReplyContext,
+  type SavedUploadRecord,
   type UploadService,
 } from "../workspace/index.ts";
+
+const maxInlineReplyChars = 1500;
+const replyPreviewChars = 300;
 
 export interface NedChannelHostOptions {
   readonly coordinator: TurnCoordinator;
@@ -46,10 +52,15 @@ export class NedChannelHost implements ChannelHost {
     }
 
     let prompt = message.text;
+    let saved: readonly SavedUploadRecord[] = [];
+    let failed: readonly FailedUploadRecord[] = [];
+
     if (message.attachments.length > 0 && this.uploads) {
       const ingestion = await this.uploads.ingest(message.attachments);
-      if (ingestion.saved.length === 0 && !message.text.trim()) {
-        const reasons = ingestion.failed
+      saved = ingestion.saved;
+      failed = ingestion.failed;
+      if (saved.length === 0 && !message.text.trim()) {
+        const reasons = failed
           .map((f) => `${f.originalName}: ${f.reason}`)
           .join("; ");
         await output
@@ -57,12 +68,45 @@ export class NedChannelHost implements ChannelHost {
           .catch(() => {});
         return { action: "rejected", reason: "attachment_ingestion_failed" };
       }
+    }
 
+    let replyTo: FormattedReplyContext | undefined;
+    const rawReplyText = message.replyTo?.text.trim();
+    if (rawReplyText) {
+      if (rawReplyText.length <= maxInlineReplyChars) {
+        replyTo = {
+          messageRef: message.replyTo?.messageRef,
+          author: message.replyTo?.author,
+          text: rawReplyText,
+        };
+      } else if (this.uploads) {
+        const savedReply = await this.uploads.saveTextUpload(
+          `msg-reply-${crypto.randomUUID()}`,
+          ".txt",
+          rawReplyText,
+        );
+        replyTo = {
+          messageRef: message.replyTo?.messageRef,
+          author: message.replyTo?.author,
+          workspacePath: savedReply.path,
+          text: `${rawReplyText.slice(0, replyPreviewChars)}...`,
+        };
+      } else {
+        replyTo = {
+          messageRef: message.replyTo?.messageRef,
+          author: message.replyTo?.author,
+          text: `${rawReplyText.slice(0, maxInlineReplyChars)}...`,
+        };
+      }
+    }
+
+    if (saved.length > 0 || failed.length > 0 || replyTo) {
       prompt = formatOwnerMessageWithUploads({
         messageRef: message.messageRef,
         text: message.text,
-        saved: ingestion.saved,
-        failed: ingestion.failed,
+        saved,
+        failed,
+        replyTo,
       });
     }
 

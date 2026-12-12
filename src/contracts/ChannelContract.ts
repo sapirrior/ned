@@ -16,12 +16,19 @@ export interface InboundAttachment {
   open(signal: AbortSignal): Promise<Response>;
 }
 
+export interface InboundReplyContext {
+  readonly messageRef?: string;
+  readonly author?: string;
+  readonly text: string;
+}
+
 /** Already authenticated as the owner by the adapter. Core never re-checks identity. */
 export interface InboundMessage {
   /** Opaque, unique per message. Used only for dedup and history. */
   readonly messageRef: string;
   readonly text: string;
   readonly attachments: readonly InboundAttachment[];
+  readonly replyTo?: InboundReplyContext;
 }
 
 export interface InboundOutcome {

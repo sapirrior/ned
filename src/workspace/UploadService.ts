@@ -195,6 +195,45 @@ export class UploadService {
       sizeBytes: receivedBytes,
     };
   }
+
+  async saveTextUpload(
+    stem: string,
+    ext: string,
+    content: string,
+  ): Promise<SavedUploadRecord> {
+    await this.workspace.ensureInitialized();
+    const { stem: cleanStem, ext: cleanExt } = sanitizeUploadFilename(
+      `${stem}${ext.startsWith(".") ? ext : `.${ext}`}`,
+    );
+    const filename = `${cleanStem}${cleanExt || ".txt"}`;
+    const relPath = `uploads/${filename}`;
+    const { absolutePath } = await this.workspace.resolveContainedPath(relPath);
+    const tempPath = `${absolutePath}.tmp-${crypto.randomUUID()}`;
+    const bytes = new TextEncoder().encode(content);
+
+    try {
+      await Bun.write(tempPath, bytes);
+      await chmod(tempPath, 0o600).catch(() => {});
+      await rename(tempPath, absolutePath);
+    } catch (err) {
+      await rm(tempPath, { force: true }).catch(() => {});
+      throw err;
+    }
+
+    return {
+      path: relPath,
+      originalName: filename,
+      mimeType: "text/plain",
+      sizeBytes: bytes.byteLength,
+    };
+  }
+}
+
+export interface FormattedReplyContext {
+  readonly messageRef?: string;
+  readonly author?: string;
+  readonly text: string;
+  readonly workspacePath?: string;
 }
 
 export function formatOwnerMessageWithUploads(options: {
@@ -202,11 +241,33 @@ export function formatOwnerMessageWithUploads(options: {
   readonly text: string;
   readonly saved: readonly SavedUploadRecord[];
   readonly failed: readonly FailedUploadRecord[];
+  readonly replyTo?: FormattedReplyContext;
 }): string {
   const trimmedText = options.text.trim();
   const lines: string[] = [
     `<owner_message message_ref="${escapeXmlText(options.messageRef)}">`,
   ];
+
+  if (options.replyTo && options.replyTo.text.trim()) {
+    const attrs: string[] = [];
+    if (options.replyTo.author?.trim()) {
+      attrs.push(`author="${escapeXmlText(options.replyTo.author.trim())}"`);
+    }
+    if (options.replyTo.messageRef?.trim()) {
+      attrs.push(
+        `message_ref="${escapeXmlText(options.replyTo.messageRef.trim())}"`,
+      );
+    }
+    if (options.replyTo.workspacePath?.trim()) {
+      attrs.push(
+        `workspace_path="${escapeXmlText(options.replyTo.workspacePath.trim())}"`,
+      );
+    }
+    const attrStr = attrs.length > 0 ? ` ${attrs.join(" ")}` : "";
+    lines.push(
+      `  <replied_to${attrStr}>${escapeXmlText(options.replyTo.text.trim())}</replied_to>`,
+    );
+  }
 
   if (trimmedText) {
     lines.push(`  <text>${escapeXmlText(trimmedText)}</text>`);

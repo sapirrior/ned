@@ -5,6 +5,7 @@ export {
 } from "./UploadService.ts";
 export type {
   FailedUploadRecord,
+  FormattedReplyContext,
   SavedUploadRecord,
   UploadIngestionResult,
   UploadServiceOptions,
