@@ -58,6 +58,12 @@ export type {
 } from "./TaskTool.ts";
 export { createTimeTool, timeToolInputSchema } from "./TimeTool.ts";
 export type { TimeToolInput, TimeToolOutput } from "./TimeTool.ts";
+export { createWebSearchTool, webSearchInputSchema } from "./WebSearchTool.ts";
+export type {
+  WebSearchToolInput,
+  WebSearchToolOptions,
+  WebSearchToolOutput,
+} from "./WebSearchTool.ts";
 export {
   createWorkspaceTool,
   workspaceToolInputSchema,

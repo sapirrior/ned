@@ -63,6 +63,7 @@ import {
   readAllMemories,
   type ResolvedMediaProvider,
 } from "../tools/index.ts";
+import type { WebSearchAccess } from "../utils/index.ts";
 import { WorkspaceService } from "../workspace/index.ts";
 import {
   createNedToolRegistry,
@@ -95,6 +96,7 @@ export interface NedEngineOptions {
   readonly mcpManager?: McpManager;
   readonly approvalStore?: ApprovalStore;
   readonly automod?: Automod;
+  readonly webSearchAccess?: WebSearchAccess;
   readonly extraToolProviders?: readonly NedToolProvider[];
   readonly initialMessages?: readonly ModelMessage[];
   readonly initialTurnCount?: number;
@@ -312,6 +314,7 @@ export class NedEngine implements TurnDispatcher {
         workerControl: options.workerControl,
         mcpManager: this.mcpManager,
         trustGate: this.trustGate,
+        webSearchAccess: options.webSearchAccess,
         workspaceService: this.workspace,
         resolveMediaProvider: () => this.resolveMediaProvider(),
         getActiveOutput: () => this.activeOutput,

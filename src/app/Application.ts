@@ -24,7 +24,7 @@ import {
   TaskManager,
   type TaskStore,
 } from "../tasks/index.ts";
-import { logger } from "../utils/index.ts";
+import { createWebSearchAccess, logger } from "../utils/index.ts";
 import {
   createWorkerStore,
   WorkerManager,
@@ -78,6 +78,7 @@ export class Application {
       maxWriteBytes: settings.workspace_max_write_bytes,
     });
     await workspaceService.ensureInitialized();
+    const webSearchAccess = createWebSearchAccess({ env: this.env });
 
     const uploadService = new UploadService({
       workspace: workspaceService,
@@ -146,6 +147,7 @@ export class Application {
         createWorkerToolRegistry({
           homeDir: this.homeDir,
           historyStore: this.engine?.historyDb,
+          webSearchAccess,
           workspaceService,
           maxReadBytes: settings.workspace_max_read_bytes,
           maxUploadBytes: settings.workspace_max_upload_bytes,
@@ -182,6 +184,7 @@ export class Application {
       mcpManager,
       approvalStore,
       automod,
+      webSearchAccess,
     });
     this.coordinator = new TurnCoordinator({
       engine: this.engine,

@@ -1,7 +1,6 @@
 import {
   type AgentTool,
   createWebFetchTool,
-  createWebSearchTool,
   ToolRegistry,
 } from "@amaranthic/hernex";
 import type { TrustGate } from "../automod/index.ts";
@@ -23,11 +22,13 @@ import {
   createSkillTool,
   createTaskTool,
   createTimeTool,
+  createWebSearchTool,
   createWorkerReportTool,
   createWorkerTool,
   createWorkspaceTool,
   type ResolvedMediaProvider,
 } from "../tools/index.ts";
+import type { WebSearchAccess } from "../utils/index.ts";
 import type { WorkspaceService } from "../workspace/index.ts";
 
 export interface NedToolContext {
@@ -42,6 +43,7 @@ export interface NedToolContext {
   readonly workerControl?: WorkerControl;
   readonly mcpManager?: McpManager;
   readonly trustGate?: TrustGate;
+  readonly webSearchAccess?: WebSearchAccess;
   readonly workspaceService: WorkspaceService;
   readonly resolveMediaProvider?: () => ResolvedMediaProvider;
   readonly getActiveOutput: () => TurnOutput | undefined;
@@ -50,6 +52,7 @@ export interface NedToolContext {
 export interface WorkerToolRegistryContext {
   readonly homeDir?: string;
   readonly historyStore?: HistoryStore;
+  readonly webSearchAccess?: WebSearchAccess;
   readonly workspaceService: WorkspaceService;
   readonly resolveMediaProvider?: () => ResolvedMediaProvider;
   readonly maxReadBytes?: number;
@@ -60,7 +63,10 @@ export interface WorkerToolRegistryContext {
 export type NedToolProvider = (ctx: NedToolContext) => readonly AgentTool[];
 
 const coreToolProviders: readonly NedToolProvider[] = [
-  () => [createWebSearchTool(), createWebFetchTool()],
+  (ctx) => [
+    createWebSearchTool({ access: ctx.webSearchAccess }),
+    createWebFetchTool(),
+  ],
   (ctx) => [
     createMemoryTool({
       homeDir: ctx.homeDir,
@@ -147,7 +153,7 @@ export function createWorkerToolRegistry(
 ): ToolRegistry {
   const registry = new ToolRegistry({ includeDefaults: false });
 
-  registry.register(createWebSearchTool());
+  registry.register(createWebSearchTool({ access: ctx.webSearchAccess }));
   registry.register(createWebFetchTool());
   if (ctx.historyStore) {
     registry.register(createHistoryTool(ctx.historyStore));
