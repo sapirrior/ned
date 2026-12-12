@@ -1,4 +1,10 @@
 export { artifactToolInputSchema, createArtifactTool } from "./ArtifactTool.ts";
+export { browserToolInputSchema, createBrowserTool } from "./BrowserTool.ts";
+export type {
+  BrowserToolInput,
+  BrowserToolOptions,
+  BrowserToolOutput,
+} from "./BrowserTool.ts";
 export type {
   ArtifactDeliveryResult,
   ArtifactPayload,

@@ -1,0 +1,426 @@
+import type { AgentTool, ToolExecutionContext } from "@amaranthic/hernex";
+import { z } from "zod";
+import type { TrustGate } from "../automod/index.ts";
+import type { BrowserManager } from "../utils/index.ts";
+
+export const browserToolInputSchema = z.object({
+  action: z
+    .enum([
+      "start_session",
+      "navigate",
+      "snapshot",
+      "markdown",
+      "links",
+      "search",
+      "click",
+      "fill",
+      "select",
+      "press_key",
+      "scroll",
+      "wait",
+      "back",
+      "forward",
+      "reload",
+      "terminate_session",
+    ])
+    .describe(
+      "Read-only browser action: 'start_session', 'navigate', 'snapshot', 'markdown', 'links', 'search', 'click', 'fill', 'select', 'press_key', 'scroll', 'wait', 'back', 'forward', 'reload', or 'terminate_session'.",
+    ),
+  url: z
+    .string()
+    .optional()
+    .describe(
+      "Public http(s) URL for 'start_session' (optional) or 'navigate'.",
+    ),
+  ref: z
+    .string()
+    .optional()
+    .describe(
+      "Element reference from the latest snapshot (for 'click', 'fill', 'select').",
+    ),
+  value: z
+    .string()
+    .optional()
+    .describe(
+      "Input text or option value (for 'fill', 'select', or 'search' query).",
+    ),
+  key: z
+    .string()
+    .optional()
+    .describe("Key name for 'press_key' (e.g. 'Enter', 'Escape')."),
+  direction: z
+    .enum(["up", "down", "top", "bottom"])
+    .optional()
+    .describe("Scroll direction for 'scroll' (default 'down')."),
+  wait_text: z.string().optional().describe("Text to wait for in 'wait'."),
+  timeout_ms: z
+    .number()
+    .int()
+    .min(500)
+    .max(15_000)
+    .optional()
+    .describe("Wait timeout in milliseconds for 'wait' (500..15000)."),
+  max_chars: z
+    .number()
+    .int()
+    .min(200)
+    .max(16_000)
+    .optional()
+    .describe("Optional output character cap for 'snapshot' or 'markdown'."),
+});
+
+export type BrowserToolInput = z.infer<typeof browserToolInputSchema>;
+
+export interface BrowserToolOptions {
+  readonly browserManager: BrowserManager;
+  readonly trustGate: TrustGate;
+}
+
+export interface BrowserToolOutput {
+  readonly ok: boolean;
+  readonly action: BrowserToolInput["action"];
+  readonly current_url?: string;
+  readonly current_title?: string;
+  readonly output?: string;
+  readonly truncated?: boolean;
+  readonly error?: string;
+}
+
+function isLikelyPasswordRef(
+  lastSnapshot: string | undefined,
+  ref: string,
+): boolean {
+  if (!lastSnapshot) return false;
+  const escaped = ref.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const refPattern = new RegExp(`(?:^|[\\s[("'])${escaped}(?:$|[\\s\\]"':,])`);
+  const lines = lastSnapshot.split("\n");
+  for (const line of lines) {
+    if (
+      refPattern.test(line) &&
+      /\b(password|passcode|pin|secret|otp|2fa)\b/i.test(line)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Main-agent-only, read-only Obscura browser tool guarded by SSRF checks and Automod.
+ */
+export function createBrowserTool(
+  options: BrowserToolOptions,
+): AgentTool<typeof browserToolInputSchema, BrowserToolOutput> {
+  const { browserManager, trustGate } = options;
+
+  async function authorizeGatedAction(
+    action: string,
+    args: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<BrowserToolOutput | null> {
+    const state = browserManager.getPageState();
+    const decision = await trustGate.authorizeBrowserAction({
+      action,
+      currentUrl: state.url,
+      currentTitle: state.title,
+      snapshotExcerpt: state.lastSnapshot,
+      arguments: args,
+      signal,
+    });
+
+    if (!decision.allowed) {
+      return {
+        ok: false,
+        action: action as BrowserToolInput["action"],
+        error: decision.reason,
+      };
+    }
+
+    return null;
+  }
+
+  return {
+    name: "browser",
+    description:
+      "Read-only ephemeral headless browser (main agent only) for JS-rendered public pages, search bars, and filters. No logins, credentials, or persistent cookies; terminates after 5 minutes idle or on 'terminate_session'.",
+    inputSchema: browserToolInputSchema,
+    execute: async (
+      args: BrowserToolInput,
+      context: ToolExecutionContext,
+    ): Promise<BrowserToolOutput> => {
+      try {
+        if (args.action === "terminate_session") {
+          await browserManager.terminateSession(
+            "Browser session terminated by owner request/tool.",
+          );
+          return {
+            ok: true,
+            action: args.action,
+            output: "Browser session terminated and in-memory state cleared.",
+          };
+        }
+
+        if (args.action === "start_session") {
+          const url = args.url?.trim();
+          if (url) {
+            const blocked = await authorizeGatedAction(
+              "start_session",
+              { url },
+              context.abortSignal,
+            );
+            if (blocked) return blocked;
+          }
+          const result = await browserManager.startSession(
+            url,
+            context.abortSignal,
+          );
+          return {
+            ok: true,
+            action: args.action,
+            current_url: result.currentUrl,
+            current_title: result.currentTitle,
+            output: result.text,
+            truncated: result.truncated,
+          };
+        }
+
+        if (args.action === "navigate") {
+          const url = args.url?.trim();
+          if (!url) {
+            return {
+              ok: false,
+              action: args.action,
+              error: "url is required for navigate.",
+            };
+          }
+          const blocked = await authorizeGatedAction(
+            "navigate",
+            { url },
+            context.abortSignal,
+          );
+          if (blocked) return blocked;
+
+          const result = await browserManager.callAllowedAction(
+            "browser_navigate",
+            { url },
+            context.abortSignal,
+          );
+          return {
+            ok: true,
+            action: args.action,
+            current_url: result.currentUrl,
+            current_title: result.currentTitle,
+            output: result.text,
+            truncated: result.truncated,
+          };
+        }
+
+        if (args.action === "click") {
+          const ref = args.ref?.trim();
+          if (!ref) {
+            return {
+              ok: false,
+              action: args.action,
+              error: "ref is required for click.",
+            };
+          }
+          const blocked = await authorizeGatedAction(
+            "click",
+            { ref },
+            context.abortSignal,
+          );
+          if (blocked) return blocked;
+
+          const result = await browserManager.callAllowedAction(
+            "browser_click",
+            { ref },
+            context.abortSignal,
+          );
+          return {
+            ok: true,
+            action: args.action,
+            current_url: result.currentUrl,
+            current_title: result.currentTitle,
+            output: result.text,
+            truncated: result.truncated,
+          };
+        }
+
+        if (args.action === "fill") {
+          const ref = args.ref?.trim();
+          if (!ref || args.value === undefined) {
+            return {
+              ok: false,
+              action: args.action,
+              error: "ref and value are required for fill.",
+            };
+          }
+          if (
+            isLikelyPasswordRef(browserManager.getPageState().lastSnapshot, ref)
+          ) {
+            return {
+              ok: false,
+              action: args.action,
+              error:
+                "Blocked: password, secret, and credential fields are prohibited in the read-only browser.",
+            };
+          }
+          const blocked = await authorizeGatedAction(
+            "fill",
+            { ref, value: args.value },
+            context.abortSignal,
+          );
+          if (blocked) return blocked;
+
+          const result = await browserManager.callAllowedAction(
+            "browser_fill",
+            { ref, value: args.value },
+            context.abortSignal,
+          );
+          return {
+            ok: true,
+            action: args.action,
+            current_url: result.currentUrl,
+            current_title: result.currentTitle,
+            output: result.text,
+            truncated: result.truncated,
+          };
+        }
+
+        if (args.action === "select") {
+          const ref = args.ref?.trim();
+          if (!ref || args.value === undefined) {
+            return {
+              ok: false,
+              action: args.action,
+              error: "ref and value are required for select.",
+            };
+          }
+          const blocked = await authorizeGatedAction(
+            "select",
+            { ref, value: args.value },
+            context.abortSignal,
+          );
+          if (blocked) return blocked;
+
+          const result = await browserManager.callAllowedAction(
+            "browser_select_option",
+            { ref, values: [args.value] },
+            context.abortSignal,
+          );
+          return {
+            ok: true,
+            action: args.action,
+            current_url: result.currentUrl,
+            current_title: result.currentTitle,
+            output: result.text,
+            truncated: result.truncated,
+          };
+        }
+
+        if (args.action === "press_key") {
+          const key = args.key?.trim();
+          if (!key) {
+            return {
+              ok: false,
+              action: args.action,
+              error: "key is required for press_key.",
+            };
+          }
+          const blocked = await authorizeGatedAction(
+            "press_key",
+            { key },
+            context.abortSignal,
+          );
+          if (blocked) return blocked;
+
+          const result = await browserManager.callAllowedAction(
+            "browser_press_key",
+            { key },
+            context.abortSignal,
+          );
+          return {
+            ok: true,
+            action: args.action,
+            current_url: result.currentUrl,
+            current_title: result.currentTitle,
+            output: result.text,
+            truncated: result.truncated,
+          };
+        }
+
+        const localActionMap: Record<
+          string,
+          { readonly tool: string; readonly params: Record<string, unknown> }
+        > = {
+          snapshot: {
+            tool: "browser_snapshot",
+            params:
+              args.max_chars !== undefined ? { max_chars: args.max_chars } : {},
+          },
+          markdown: {
+            tool: "browser_markdown",
+            params:
+              args.max_chars !== undefined ? { max_chars: args.max_chars } : {},
+          },
+          links: { tool: "browser_links", params: {} },
+          search: {
+            tool: "browser_search",
+            params: { query: args.value ?? "" },
+          },
+          scroll: {
+            tool: "browser_scroll",
+            params: { direction: args.direction ?? "down" },
+          },
+          wait: {
+            tool: args.wait_text ? "browser_wait_for_text" : "browser_wait_for",
+            params: {
+              ...(args.wait_text ? { text: args.wait_text } : {}),
+              timeout: args.timeout_ms ?? 5_000,
+            },
+          },
+          back: { tool: "browser_back", params: {} },
+          forward: { tool: "browser_forward", params: {} },
+          reload: { tool: "browser_reload", params: {} },
+        };
+
+        const mapped = localActionMap[args.action];
+        if (!mapped) {
+          return {
+            ok: false,
+            action: args.action,
+            error: `Unsupported browser action: ${args.action}`,
+          };
+        }
+
+        if (args.action === "search" && !args.value?.trim()) {
+          return {
+            ok: false,
+            action: args.action,
+            error: "value is required for search.",
+          };
+        }
+
+        const result = await browserManager.callAllowedAction(
+          mapped.tool,
+          mapped.params,
+          context.abortSignal,
+        );
+        return {
+          ok: true,
+          action: args.action,
+          current_url: result.currentUrl,
+          current_title: result.currentTitle,
+          output: result.text,
+          truncated: result.truncated,
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          action: args.action,
+          error: err instanceof Error ? err.message : String(err),
+        };
+      }
+    },
+  };
+}

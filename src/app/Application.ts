@@ -24,7 +24,12 @@ import {
   TaskManager,
   type TaskStore,
 } from "../tasks/index.ts";
-import { createWebSearchAccess, logger } from "../utils/index.ts";
+import {
+  type BrowserManager,
+  createBrowserManager,
+  createWebSearchAccess,
+  logger,
+} from "../utils/index.ts";
 import {
   createWorkerStore,
   WorkerManager,
@@ -47,6 +52,7 @@ export class Application {
   private taskManager: TaskManager | undefined;
   private workerStore: WorkerStore | undefined;
   private workerManager: WorkerManager | undefined;
+  private browserManager: BrowserManager | undefined;
   private engine: NedEngine | undefined;
   private coordinator: TurnCoordinator | undefined;
   private channels: ChannelManager | undefined;
@@ -79,6 +85,7 @@ export class Application {
     });
     await workspaceService.ensureInitialized();
     const webSearchAccess = createWebSearchAccess({ env: this.env });
+    this.browserManager = createBrowserManager({ homeDir: this.homeDir });
 
     const uploadService = new UploadService({
       workspace: workspaceService,
@@ -182,6 +189,7 @@ export class Application {
       workerControl: this.workerManager,
       workspaceService,
       mcpManager,
+      browserManager: this.browserManager,
       approvalStore,
       automod,
       webSearchAccess,
@@ -320,6 +328,11 @@ export class Application {
             { subsystem: "app" },
           );
         }
+      }
+
+      if (this.browserManager) {
+        await this.browserManager.terminateSession(reason);
+        logger.info("Browser session terminated", { subsystem: "app" });
       }
 
       if (this.channels) {

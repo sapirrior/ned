@@ -45,10 +45,13 @@ import {
 } from "../history/index.ts";
 import { McpManager } from "../mcp/index.ts";
 import {
+  BrowserManager,
+  createBrowserManager,
   estimateMessagesTokens,
   findModelContextLimit,
   logger,
   maybeCompactThread,
+  type WebSearchAccess,
 } from "../utils/index.ts";
 import { buildSystemPrompt, formatPreTurnContext } from "../prompts/index.ts";
 import {
@@ -64,7 +67,6 @@ import {
   readAllMemories,
   type ResolvedMediaProvider,
 } from "../tools/index.ts";
-import type { WebSearchAccess } from "../utils/index.ts";
 import { WorkspaceService } from "../workspace/index.ts";
 import {
   createNedToolRegistry,
@@ -95,6 +97,7 @@ export interface NedEngineOptions {
   readonly workerControl?: WorkerControl;
   readonly workspaceService?: WorkspaceService;
   readonly mcpManager?: McpManager;
+  readonly browserManager?: BrowserManager;
   readonly approvalStore?: ApprovalStore;
   readonly automod?: Automod;
   readonly webSearchAccess?: WebSearchAccess;
@@ -227,6 +230,7 @@ export class NedEngine implements TurnDispatcher {
   private readonly threads: FileThreadStore;
   private readonly workspace: WorkspaceService;
   private readonly mcpManager: McpManager;
+  private readonly browserManager: BrowserManager;
   private readonly approvalStore: ApprovalStore;
   private readonly automod: Automod;
   private readonly trustGate: TrustGate;
@@ -289,6 +293,8 @@ export class NedEngine implements TurnDispatcher {
 
     this.mcpManager =
       options.mcpManager ?? new McpManager({ homeDir: this.homeDir });
+    this.browserManager =
+      options.browserManager ?? createBrowserManager({ homeDir: this.homeDir });
     this.approvalStore =
       options.approvalStore ?? new ApprovalStore(this.homeDir);
     this.automod =
@@ -316,6 +322,7 @@ export class NedEngine implements TurnDispatcher {
         taskStore: options.taskStore,
         workerControl: options.workerControl,
         mcpManager: this.mcpManager,
+        browserManager: this.browserManager,
         trustGate: this.trustGate,
         webSearchAccess: options.webSearchAccess,
         workspaceService: this.workspace,
@@ -828,6 +835,7 @@ export class NedEngine implements TurnDispatcher {
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    void this.browserManager.terminateSession("Ned engine closing.");
     this.history?.close();
   }
 

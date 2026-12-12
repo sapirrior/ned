@@ -19,6 +19,7 @@ import type { TaskStore } from "../tasks/index.ts";
 import {
   type ArtifactPayload,
   createArtifactTool,
+  createBrowserTool,
   createHistoryTool,
   createMcpTool,
   createMediaTool,
@@ -32,7 +33,7 @@ import {
   createWorkspaceTool,
   type ResolvedMediaProvider,
 } from "../tools/index.ts";
-import type { WebSearchAccess } from "../utils/index.ts";
+import type { BrowserManager, WebSearchAccess } from "../utils/index.ts";
 import { logger } from "../utils/index.ts";
 import { UploadService, type WorkspaceService } from "../workspace/index.ts";
 
@@ -47,6 +48,7 @@ export interface NedToolContext {
   readonly taskStore?: TaskStore;
   readonly workerControl?: WorkerControl;
   readonly mcpManager?: McpManager;
+  readonly browserManager?: BrowserManager;
   readonly trustGate?: TrustGate;
   readonly webSearchAccess?: WebSearchAccess;
   readonly workspaceService: WorkspaceService;
@@ -96,6 +98,15 @@ const coreToolProviders: readonly NedToolProvider[] = [
       ? [
           createMcpTool({
             mcpManager: ctx.mcpManager,
+            trustGate: ctx.trustGate,
+          }),
+        ]
+      : [],
+  (ctx) =>
+    ctx.browserManager && ctx.trustGate
+      ? [
+          createBrowserTool({
+            browserManager: ctx.browserManager,
             trustGate: ctx.trustGate,
           }),
         ]
