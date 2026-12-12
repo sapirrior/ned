@@ -200,7 +200,7 @@ export function createBrowserTool(
   return {
     name: "browser",
     description:
-      "Read-only ephemeral headless browser (main agent only) for JS-rendered public pages, search bars, and filters. No logins, credentials, or persistent cookies; terminates after 5 minutes idle or on 'terminate_session'.",
+      "Read-only ephemeral headless browser (main agent only) for JS-rendered public pages, search bars, and filters. No logins, credentials, or persistent cookies; terminates after 2 minutes idle or on 'terminate_session'.",
     inputSchema: browserToolInputSchema,
     execute: async (
       args: BrowserToolInput,

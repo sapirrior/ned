@@ -8,7 +8,7 @@ description: Playbook for Ned (main agent only) to browse, read, scroll, search,
 > **Scope & Isolation**:
 >
 > - **Main agent only**: Background workers do **not** have `browser`.
-> - **Ephemeral & single-tab**: Runs in memory only (no saved cookies or profiles), blocks private/local IPs, auto-closes popups, and auto-terminates after **5 minutes** idle.
+> - **Ephemeral & single-tab**: Runs in memory only (no saved cookies or profiles), blocks private/local IPs, auto-closes popups, and auto-terminates after **2 minutes** idle.
 > - **Strictly read-only**: Navigation and interactive actions (`start_session` with `url`, `navigate`, `click`, `fill`, `select`, `press_key`) are gated by Automod. Logins, credentials, payments, and mutations are hard-denied.
 
 ---

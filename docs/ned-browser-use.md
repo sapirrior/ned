@@ -13,7 +13,7 @@ flowchart LR
   tool -- "snapshot / markdown / scroll / wait" --> mgr["BrowserManager\n(src/utils/Browser.ts)"]:::dark
   gate -- "allowed" --> mgr
   mgr -- "ipaddr.js + DNS unicast check" --> child["obscura mcp --stealth\n(Private stdio, RAM-only)"]:::pink
-  timer["5-min Idle / terminate_session"] -. "SIGKILL + wipe RAM" .-> child
+  timer["2-min Idle / terminate_session"] -. "SIGKILL + wipe RAM" .-> child
   classDef pink fill:#fd97ae,stroke:#191919,color:#191919
   classDef dark fill:#191919,stroke:#fd97ae,color:#ffffff
 ```
@@ -27,7 +27,7 @@ flowchart LR
 | **Storage & Tabs** | No `--storage-dir`, popup auto-close            | Cookies/storage stay in RAM only; extra tabs closed automatically                           |
 | **SSRF Guard**     | `ipaddr.js` + DNS lookup + `obscura-ssrf`       | Blocks `localhost`, RFC1918, `169.254.169.254`, CGNAT, ULA, `file://`, and URL creds        |
 | **Automod Gate**   | `TrustGate.authorizeBrowserAction()`            | Allows public reading/search/filters; **hard-denies** logins, OTPs, payments, and mutations |
-| **Lifecycle**      | 5-minute idle timer + `terminate_session`       | Kills child process on idle, explicit close, or app shutdown                                |
+| **Lifecycle**      | 2-minute idle timer + `terminate_session`       | Kills child process on idle, explicit close, or app shutdown                                |
 
 ---
 

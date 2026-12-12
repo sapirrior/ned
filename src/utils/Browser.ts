@@ -22,7 +22,7 @@ import { logger, redactSecrets } from "./Logger.ts";
 
 export const obscuraVersion = "v0.2.9";
 
-const browserIdleTimeoutMs = 5 * 60 * 1_000;
+const browserIdleTimeoutMs = 2 * 60 * 1_000;
 const browserActionTimeoutMs = 30_000;
 const browserDownloadTimeoutMs = 120_000;
 const maxDownloadBytes = 100 * 1024 * 1024;
@@ -409,11 +409,19 @@ async function createDefaultBrowserClient(input: {
 }): Promise<BrowserMcpClient> {
   const transport = new StdioClientTransport({
     command: input.binaryPath,
-    args: ["mcp", "--stealth"],
+    args: [
+      "--v8-flags=--no-optimize-for-size --max-semi-space-size=8 --max-old-space-size=192",
+      "mcp",
+      "--stealth",
+    ],
     env: {
       HOME: input.isolatedHomeDir,
       LANG: "en_US.UTF-8",
       RUST_LOG: "warn",
+      OBSCURA_NAV_TIMEOUT_MS: "20000",
+      OBSCURA_NAV_CHAIN_LIMIT: "5",
+      OBSCURA_SCRIPT_DEADLINE_MS: "15000",
+      OBSCURA_MODULE_BUDGET_MS: "2000",
     },
     stderr: "pipe",
   });
@@ -807,7 +815,7 @@ export class BrowserManager {
       clearTimeout(this.idleTimer);
     }
     this.idleTimer = setTimeout(() => {
-      void this.terminateSession("Idle timeout (5 minutes) reached.");
+      void this.terminateSession("Idle timeout (2 minutes) reached.");
     }, this.idleTimeoutMs);
     this.idleTimer.unref?.();
   }
@@ -862,7 +870,7 @@ export class BrowserManager {
         );
       }
       return {
-        text: "Ephemeral read-only browser session started (in-memory only, single tab, 5-minute idle timeout).",
+        text: "Ephemeral read-only browser session started (in-memory only, single tab, 2-minute idle timeout).",
         truncated: false,
       };
     });
