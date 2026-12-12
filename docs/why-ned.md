@@ -8,23 +8,28 @@ No Docker Compose stacks, no PostgreSQL, no Redis, no separate worker clusters, 
 
 ## 1. Personal Agent vs. AI-Powered Smart Automations
 
-Most tools marketed today as "personal AI agents" are really **AI-powered smart automations**: they can browse the web, control a desktop, click UI buttons, order tickets, or run multi-step workflows on command. That is genuinely useful automation—but **automation alone is not a personal assistant**. Anyone who gives the same automation the same prompt gets the exact same generic behavior.
+Today, two completely different ideas are often lumped together under the label _"personal AI agent"_:
 
-A **real personal agent** is defined by continuity, judgment, and familiarity—not just how many buttons it can click:
+1. **AI-Powered Smart Automations & Computer-Use Bots** _(such as **OpenClaw** with shell `exec`, **Grokbot** with cloud terminals and browsers, **OpenAI Operator**, or browser-chore tools like **n8n Nod**)_:
+   - These systems are built to **operate a computer**—running terminal commands, driving a browser, clicking UI buttons, filling forms, ordering tickets, or executing automated workflows.
+   - That is valuable **automation**, not a personal assistant. Give two different people the same automation, and it produces the same mechanical behavior—because it is optimizing for clicking and executing, not for understanding a person.
 
-- **It knows _you_:** Your role, your timezone, your ongoing projects, your constraints, and the context from conversations you had last week or last month (`USER.md`, `MEMORY.md`, and searchable `history.db`). You do not start from zero every morning.
-- **It knows _your taste_:** How you like things phrased, whether you want a 3-bullet summary or a deep report, which trade-offs you care about, and what styles you dislike (`SOUL.md` and working notes). Over time, its outputs sound and feel like _your_ assistant, not a generic template.
-- **It knows how to connect with _your work_:** It follows your own playbooks (`skills/`), reads and produces deliverables inside your `workspace/`, schedules recurring check-ins around your routine, and connects to your external tools (`mcp_config.json`) under your explicit approval (`Automod` + `TrustGate`).
+2. **A Real Personal Agent (Personal Assistant)**:
+   - **Never needs to control a computer or have shell access.** Handing an assistant a bash terminal or full desktop control does not make it personal—it only turns a conversation into a security and sandboxing problem.
+   - What actually makes an agent _personal_ is **continuity, taste, and fit with your work**:
+     - **It knows _you_:** Your background, your timezone, your ongoing projects, your constraints, and what you decided weeks ago—so you never start over from scratch.
+     - **It knows _your taste_:** How you like information structured, what tone feels right, which trade-offs you care about, and what you dislike—so its work feels tailored to _you_, not a generic prompt template.
+     - **It knows how to connect with _your work_:** It understands your routines, follows how you work, and connects cleanly with your documents, schedules, and external tools under your explicit word—without ever needing a shell or a mouse.
 
-| Dimension         | AI-Powered Smart Automation                           | **Real Personal Agent (Ned)**                                                 |
-| :---------------- | :---------------------------------------------------- | :---------------------------------------------------------------------------- |
-| **Core Focus**    | Clicking UIs, ordering tickets, running one-off tasks | Knowing **you**, **your taste**, and **your ongoing work**                    |
-| **Context**       | Stateless or isolated per-task runs                   | Continuous `main` thread + `SOUL.md` / `USER.md` / `MEMORY.md` + `history.db` |
-| **Taste & Style** | Generic output unless re-specified every prompt       | Learns and preserves your preferences, tone, and working rules                |
-| **Workflows**     | Rigid hardcoded scripts                               | Custom cookbooks in `skills/`, sandboxed `workspace/`, and gated `mcp` tools  |
-| **Trust Model**   | Broad host/browser permissions                        | Zero shell access, explicit `"do it"` confirmation for external writes        |
+| Dimension            | AI-Powered Smart Automation _(e.g. OpenClaw, Grokbot, Operator, Nod)_       | **Real Personal Agent**                                                |
+| :------------------- | :-------------------------------------------------------------------------- | :--------------------------------------------------------------------- |
+| **Core Purpose**     | Operating computers, running shell commands, clicking UIs, ordering tickets | Knowing **you**, **your taste**, and **how to connect with your work** |
+| **Computer & Shell** | Requires a terminal, desktop, or browser session                            | **Never needs computer control or shell access**                       |
+| **Relationship**     | Interchangeable tool—anyone running it gets the same output                 | Built around one person's memory, context, and judgment                |
+| **Taste & Style**    | Generic unless re-explained every single prompt                             | Adapts to your preferences, standards, and voice over time             |
+| **Risk Surface**     | Broad OS/browser permissions requiring VMs or Docker isolation              | Narrow, intentional capabilities with clear owner approval             |
 
-Ned is built around that philosophy first: **personal continuity and taste first, safe execution second.**
+In short: **an agent that clicks buttons on a computer is smart automation; an agent that knows you, your taste, and your work is a personal assistant.** Ned is built strictly for the second category.
 
 ---
 
