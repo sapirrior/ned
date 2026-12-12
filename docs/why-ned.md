@@ -10,7 +10,7 @@ No Docker Compose stacks, no PostgreSQL, no Redis, no separate worker clusters, 
 
 Today, two completely different ideas are often lumped together under the label _"personal AI agent"_:
 
-1. **AI-Powered Smart Automations & Computer-Use Bots** _(such as **OpenClaw** with shell `exec`, **Grokbot** with cloud terminals and browsers, **OpenAI Operator**, or browser-chore tools like **n8n Nod**)_:
+1. **AI-Powered Smart Automations & Computer-Use Bots** _(such as **OpenClaw** with shell `exec`, **Grokbot** with cloud terminals and browsers, **ChatGPT Dots** with dedicated cloud computers and browsers, or browser-chore tools like **n8n Nod**)_:
    - These systems are built to **operate a computer**—running terminal commands, driving a browser, clicking UI buttons, filling forms, ordering tickets, or executing automated workflows.
    - That is valuable **automation**, not a personal assistant. Give two different people the same automation, and it produces the same mechanical behavior—because it is optimizing for clicking and executing, not for understanding a person.
 
@@ -21,7 +21,7 @@ Today, two completely different ideas are often lumped together under the label 
      - **It knows _your taste_:** How you like information structured, what tone feels right, which trade-offs you care about, and what you dislike—so its work feels tailored to _you_, not a generic prompt template.
      - **It knows how to connect with _your work_:** It understands your routines, follows how you work, and connects cleanly with your documents, schedules, and external tools under your explicit word—without ever needing a shell or a mouse.
 
-| Dimension            | AI-Powered Smart Automation _(e.g. OpenClaw, Grokbot, Operator, Nod)_       | **Real Personal Agent**                                                |
+| Dimension            | AI-Powered Smart Automation _(e.g. OpenClaw, Grokbot, ChatGPT Dots, Nod)_   | **Real Personal Agent**                                                |
 | :------------------- | :-------------------------------------------------------------------------- | :--------------------------------------------------------------------- |
 | **Core Purpose**     | Operating computers, running shell commands, clicking UIs, ordering tickets | Knowing **you**, **your taste**, and **how to connect with your work** |
 | **Computer & Shell** | Requires a terminal, desktop, or browser session                            | **Never needs computer control or shell access**                       |
