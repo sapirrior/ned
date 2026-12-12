@@ -7,6 +7,7 @@ import {
   lstat,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   rename,
   rm,
@@ -531,6 +532,7 @@ export class BrowserManager {
         const bytes = await readFile(binaryPath);
         if (sha256Bytes(bytes) === cached.binary_sha256) {
           this.binaryVerifiedThisProcess = true;
+          await this.pruneBinDirectory(binDir, spec.binaryFileName);
           return binaryPath;
         }
         logger.warn(
@@ -538,6 +540,7 @@ export class BrowserManager {
           { subsystem: "browser" },
         );
       } else {
+        await this.pruneBinDirectory(binDir, spec.binaryFileName);
         return binaryPath;
       }
     }
@@ -608,12 +611,32 @@ export class BrowserManager {
         mode: 0o600,
       });
       await rename(tmpMetaPath, metadataPath);
+      await this.pruneBinDirectory(binDir, spec.binaryFileName, true);
 
       this.binaryVerifiedThisProcess = true;
       return binaryPath;
     } finally {
       await rm(stagingDir, { recursive: true, force: true }).catch(() => {});
       await rm(lockDir, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  private async pruneBinDirectory(
+    binDir: string,
+    activeBinaryName: string,
+    preserveLock = false,
+  ): Promise<void> {
+    if (!existsSync(binDir)) return;
+    const allowed = new Set<string>([activeBinaryName, "browser.json"]);
+    if (preserveLock) {
+      allowed.add(".browser-install.lock");
+    }
+    const entries = await readdir(binDir);
+    for (const entry of entries) {
+      if (allowed.has(entry)) continue;
+      await rm(join(binDir, entry), { recursive: true, force: true }).catch(
+        () => {},
+      );
     }
   }
 

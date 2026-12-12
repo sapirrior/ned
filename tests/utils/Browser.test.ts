@@ -1,7 +1,14 @@
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -101,6 +108,9 @@ describe("BrowserManager SSRF, installer, and lifecycle", () => {
       },
     });
     await Bun.write(binPath, fakeBinBytes);
+    await writeFile(join(homeDir, "bin", "old-obscura"), "stale-binary");
+    await mkdir(join(homeDir, "bin", "extra-dir"), { recursive: true });
+    await writeFile(join(homeDir, "bin", "extra-dir", "junk.txt"), "junk");
     await writeFile(
       metaPath,
       JSON.stringify({
@@ -124,6 +134,8 @@ describe("BrowserManager SSRF, installer, and lifecycle", () => {
     expect(p2).toBe(binPath);
     expect(cacheFetchCalls).toBe(0);
     expect(await readFile(metaPath, "utf8")).toContain(obscuraVersion);
+    const binEntries = (await readdir(join(homeDir, "bin"))).sort();
+    expect(binEntries).toEqual(["browser.json", "obscura"]);
   });
 
   test("enforces single-tab popup cleanup, idle timeout termination, and explicit terminateSession", async () => {
@@ -131,6 +143,9 @@ describe("BrowserManager SSRF, installer, and lifecycle", () => {
     const fakeBinBytes = new TextEncoder().encode("obscura-bin");
     const binPath = resolveBrowserBinaryPath(homeDir, "linux");
     await Bun.write(binPath, fakeBinBytes);
+    await writeFile(join(homeDir, "bin", "old-obscura"), "stale-binary");
+    await mkdir(join(homeDir, "bin", "extra-dir"), { recursive: true });
+    await writeFile(join(homeDir, "bin", "extra-dir", "junk.txt"), "junk");
     await writeFile(
       resolveBrowserMetadataPath(homeDir),
       JSON.stringify({
