@@ -4,6 +4,31 @@ All notable changes to Ned will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.5] - 2026-12-12
+
+Test release replacing DuckDuckGo web search with a native multi-provider `WebSearchTool`, adding interrupt-and-run active-turn handling, channel-agnostic `replyTo` support, restricting `mcp` to the main orchestrator, and fixing `!archive` tarball generation.
+
+### Added
+
+- **Native Multi-Provider `WebSearchTool` (`src/tools/WebSearchTool.ts`, `src/utils/WebSearchAccess.ts`)**
+  - Replaced Hernex's DuckDuckGo scraper (which hits datacenter `404`/bot blocks) with a Ned-owned `webSearch` backend shared across main Ned and background workers, configured solely via optional OS environment variables (`settings.json` untouched).
+  - Supports 8 providers (`searxng`, `brave`, `serper`, `tavily`, `exa`, `firecrawl`, `parallel`, `tinyfish`), prioritizes configured/keyed providers first, and load-balances/fails over across the keyless pool with per-provider cooldowns, `256 KiB` response caps, `limit`/`offset` pagination, `time` filtering, domain filters, and 15-minute caching.
+- **Interrupt-and-Run Active Turns (`src/engine/TurnCoordinator.ts`, `src/channels/discord/DiscordChannel.ts`)**
+  - Sending a new owner message while Ned is busy safely aborts the active turn on the same thread, awaits cleanup without firing intermediate `onIdle` listeners, coalesces rapid double-interrupts, and immediately runs the new prompt.
+- **Channel-Agnostic `replyTo` Support (`ChannelContract.ts`, `UploadService.ts`, `ChannelHost.ts`, `DiscordChannel.ts`)**
+  - Replies `<= 1,500` characters are inlined inside `<replied_to>`, while longer replies are saved to `workspace/uploads/msg-reply-<uuid>.txt` with `workspace_path` and a short preview.
+- **Documentation (`docs/why-ned.md`, `README.md`, `docs/*.md`)**
+  - Added `docs/why-ned.md`, documented `webSearch` env vars in `docs/configuring-ned.md`, and updated `README.md`, `docs/using-ned.md`, and `docs/ned-automod.md` with Mermaid visuals and comparison tables.
+
+### Changed & Fixed
+
+- **Removed MCP Access from Background Workers (`NedToolRegistry.ts`, `WorkerManager.ts`, `NedEngine.ts`, `Application.ts`, `TrustGate.ts`)**
+  - Restricted `mcp` strictly to the main orchestrator so background workers remain literal execution robots with safe/local tools only, removing `WorkerTrustSnapshot` and per-worker `TrustGate` plumbing.
+- **Fixed `!archive` 0-Byte Tarballs (`src/commands/CommandHandler.ts`)**
+  - Loaded collected file bytes concurrently via `Bun.file(...).bytes()` before calling `Bun.Archive.write()` instead of passing lazy `BunFile` handles.
+- **Cleaner Abort Logging (`src/engine/NedEngine.ts`, `src/workers/WorkerManager.ts`)**
+  - Logged intentional turn/worker aborts (interrupts, `!stop`, `worker_report` `ask`, worker stops, shutdown) at `info` level instead of `error`.
+
 ## [0.1.4] - 2026-12-11
 
 Test release adding Streamable HTTP MCP support (`src/mcp/`, `McpTool`), the `Automod` + `TrustGate` + HMAC-signed `ApprovalStore` security pipeline, and `automod_model` configuration.
