@@ -87,6 +87,12 @@ describe("BrowserTool & Browser Automod TrustGate", () => {
             return { text: "A".repeat(17_500) };
           }
           if (params.name === "browser_evaluate") {
+            if (typeof params.arguments?.expression !== "string") {
+              return {
+                isError: true,
+                text: "Error: Missing expression parameter",
+              };
+            }
             return {
               text: "URL: https://docs.example.com/\nTitle: Docs\nViewport: 0..900 / 3200 px\n\n# Visible Heading",
             };

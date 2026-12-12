@@ -853,7 +853,7 @@ export class BrowserManager {
       await this.ensureSessionLocked();
       return await this.runActionLocked(
         "browser_evaluate",
-        { function: visibleViewportScript },
+        { expression: visibleViewportScript },
         signal,
       );
     });

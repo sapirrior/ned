@@ -38,7 +38,13 @@ export const browserToolInputSchema = z.object({
     .string()
     .optional()
     .describe(
-      "Element reference from the latest snapshot (for 'click', 'fill', 'select').",
+      "Element reference from the latest snapshot (for 'click', 'fill').",
+    ),
+  selector: z
+    .string()
+    .optional()
+    .describe(
+      "CSS selector (required for 'select', optional for 'wait' or 'click'/'fill' fallback).",
     ),
   value: z
     .string()
@@ -312,24 +318,24 @@ export function createBrowserTool(
         }
 
         if (args.action === "select") {
-          const ref = args.ref?.trim();
-          if (!ref || args.value === undefined) {
+          const selector = args.selector?.trim();
+          if (!selector || args.value === undefined) {
             return {
               ok: false,
               action: args.action,
-              error: "ref and value are required for select.",
+              error: "selector and value are required for select.",
             };
           }
           const blocked = await authorizeGatedAction(
             "select",
-            { ref, value: args.value },
+            { selector, value: args.value },
             context.abortSignal,
           );
           if (blocked) return blocked;
 
           const result = await browserManager.callAllowedAction(
             "browser_select_option",
-            { ref, values: [args.value] },
+            { selector, value: args.value },
             context.abortSignal,
           );
           return await formatToolOutput(args.action, result);
@@ -366,6 +372,51 @@ export function createBrowserTool(
           return await formatToolOutput(args.action, result);
         }
 
+        if (args.action === "wait") {
+          const waitText = args.wait_text?.trim();
+          const selector = args.selector?.trim();
+          const timeoutSeconds = Math.max(
+            1,
+            Math.ceil((args.timeout_ms ?? 5_000) / 1_000),
+          );
+
+          if (waitText) {
+            const result = await browserManager.callAllowedAction(
+              "browser_wait_for_text",
+              { text: waitText, timeout: timeoutSeconds },
+              context.abortSignal,
+            );
+            return await formatToolOutput(args.action, result);
+          }
+
+          if (selector) {
+            const result = await browserManager.callAllowedAction(
+              "browser_wait_for",
+              { selector, timeout: timeoutSeconds },
+              context.abortSignal,
+            );
+            return await formatToolOutput(args.action, result);
+          }
+
+          const delayMs = Math.min(args.timeout_ms ?? 1_500, 15_000);
+          await new Promise<void>((resolve, reject) => {
+            const timer = setTimeout(resolve, delayMs);
+            context.abortSignal?.addEventListener(
+              "abort",
+              () => {
+                clearTimeout(timer);
+                reject(context.abortSignal?.reason ?? new Error("Aborted"));
+              },
+              { once: true },
+            );
+          });
+          return {
+            ok: true,
+            action: args.action,
+            output: `Waited ${delayMs}ms for page settle.`,
+          };
+        }
+
         const localActionMap: Record<
           string,
           { readonly tool: string; readonly params: Record<string, unknown> }
@@ -388,13 +439,6 @@ export function createBrowserTool(
           scroll: {
             tool: "browser_scroll",
             params: { direction: args.direction ?? "down" },
-          },
-          wait: {
-            tool: args.wait_text ? "browser_wait_for_text" : "browser_wait_for",
-            params: {
-              ...(args.wait_text ? { text: args.wait_text } : {}),
-              timeout: args.timeout_ms ?? 5_000,
-            },
           },
           back: { tool: "browser_back", params: {} },
           forward: { tool: "browser_forward", params: {} },
