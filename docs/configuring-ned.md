@@ -216,3 +216,25 @@ Everything Ned stores lives in one folder (`./.ned` by default, or `NED_HOME_DIR
 
 - **From Discord:** Run `!archive` in your DM. Ned will send you a `ned-home-<timestamp>.tar.gz` file containing your entire `<NED_HOME>` folder.
 - **From the server:** Stop Ned, copy `<NED_HOME>` to the new server, set your `NED_DISCORD_TOKEN` and AI API key env vars on the new host, and start Ned.
+
+---
+
+## 7. Web Search (`webSearch`) Environment Variables
+
+Ned's `webSearch` tool (available to both main Ned and background workers) works **out of the box with zero configuration** on local machines and hosted VPS servers using keyless search backends (`exa`, `tavily`, `firecrawl`, `parallel`, `tinyfish`) with automatic cooldowns and failover.
+
+If you want to use your own search API key or self-hosted SearXNG instance, set any of these optional OS environment variables (`settings.json` is not touched):
+
+| Env Var                  | Provider         | Notes                                                                                                                        |
+| :----------------------- | :--------------- | :--------------------------------------------------------------------------------------------------------------------------- |
+| `NED_SEARXNG_URL`        | SearXNG          | Base HTTP(S) URL of your SearXNG instance (JSON format enabled)                                                              |
+| `BRAVE_SEARCH_API_KEY`   | Brave Search     | Also accepts `BRAVE_API_KEY`                                                                                                 |
+| `SERPER_API_KEY`         | Serper (Google)  | `https://google.serper.dev/search`                                                                                           |
+| `TAVILY_API_KEY`         | Tavily           | Uses keyed mode instead of keyless                                                                                           |
+| `EXA_API_KEY`            | Exa              | Uses keyed mode instead of keyless                                                                                           |
+| `FIRECRAWL_API_KEY`      | Firecrawl        | Uses keyed mode instead of keyless                                                                                           |
+| `PARALLEL_API_KEY`       | Parallel         | Uses keyed mode instead of keyless                                                                                           |
+| `TINYFISH_API_KEY`       | TinyFish         | Uses keyed mode with MCP session initialization                                                                              |
+| `NED_WEBSEARCH_PROVIDER` | Routing override | Optional (`auto` by default, or pin one: `searxng`, `brave`, `serper`, `tavily`, `exa`, `firecrawl`, `parallel`, `tinyfish`) |
+
+In `auto` mode, explicitly configured/keyed providers are always tried first (`searxng` -> `brave` -> `serper` -> `tavily` -> `exa` -> `firecrawl` -> `parallel` -> `tinyfish`), falling back automatically to the keyless pool if needed.
