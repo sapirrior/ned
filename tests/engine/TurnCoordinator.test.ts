@@ -228,7 +228,91 @@ describe("PendingContextInbox", () => {
 });
 
 describe("TurnCoordinator", () => {
-  test("serializes concurrent owner messages and ignores input during streaming", async () => {
+  test("interrupts active streaming turn, skips intermediate onIdle, and runs new owner message", async () => {
+    const fake = new FakeTurnEngine();
+    const coordinator = new TurnCoordinator({ engine: fake });
+    let idleCount = 0;
+    coordinator.onIdle(() => {
+      idleCount += 1;
+    });
+
+    const firstTurnPromise = coordinator.submitOwnerMessage({
+      prompt: "first",
+      messageRef: "msg-1",
+      output: createSilentOutput(),
+    });
+
+    expect(coordinator.phase).toBe("model_streaming_or_thinking");
+    expect(coordinator.canAcceptOwnerInput()).toBe(true);
+
+    const secondTurnPromise = coordinator.submitOwnerMessage({
+      prompt: "second during streaming",
+      messageRef: "msg-2",
+      output: createSilentOutput(),
+    });
+
+    const firstOutcome = await firstTurnPromise;
+    expect(firstOutcome.action).toBe("started");
+    expect(firstOutcome.result?.finishReason).toBe("interrupted");
+    expect(fake.abortedReason).toBe("Interrupted by new owner message.");
+    // onIdle must not fire between the aborted turn and the interrupting owner turn.
+    expect(idleCount).toBe(0);
+
+    await Promise.resolve();
+    expect(fake.runCount).toBe(2);
+    expect(coordinator.phase).toBe("model_streaming_or_thinking");
+
+    fake.finishTurn({
+      finishReason: "completed",
+      usage: undefined,
+      savedToHistory: true,
+    });
+
+    const secondOutcome = await secondTurnPromise;
+    expect(secondOutcome.action).toBe("started");
+    expect(secondOutcome.result?.finishReason).toBe("completed");
+    expect(idleCount).toBe(1);
+    expect(coordinator.phase).toBe("idle");
+  });
+
+  test("interrupts active tool_executing turn and runs new owner message", async () => {
+    const fake = new FakeTurnEngine();
+    const coordinator = new TurnCoordinator({ engine: fake });
+
+    const firstTurnPromise = coordinator.submitOwnerMessage({
+      prompt: "start",
+      messageRef: "msg-1",
+      output: createSilentOutput(),
+    });
+
+    fake.startTool("tool-1");
+    expect(coordinator.phase).toBe("tool_executing");
+
+    const secondTurnPromise = coordinator.submitOwnerMessage({
+      prompt: "override during tool",
+      messageRef: "msg-2",
+      output: createSilentOutput(),
+    });
+
+    const firstOutcome = await firstTurnPromise;
+    expect(firstOutcome.result?.finishReason).toBe("interrupted");
+
+    await Promise.resolve();
+    expect(fake.runCount).toBe(2);
+
+    fake.finishTurn({
+      finishReason: "completed",
+      usage: undefined,
+      savedToHistory: true,
+    });
+
+    const secondOutcome = await secondTurnPromise;
+    expect(secondOutcome.action).toBe("started");
+    expect(secondOutcome.result?.finishReason).toBe("completed");
+    expect(coordinator.phase).toBe("idle");
+  });
+
+  test("coalesces rapid double-interrupts so only the latest owner message runs", async () => {
     const fake = new FakeTurnEngine();
     const coordinator = new TurnCoordinator({ engine: fake });
 
@@ -238,15 +322,23 @@ describe("TurnCoordinator", () => {
       output: createSilentOutput(),
     });
 
-    expect(coordinator.phase).toBe("model_streaming_or_thinking");
-
-    const secondOutcome = await coordinator.submitOwnerMessage({
-      prompt: "second during streaming",
+    const secondPromise = coordinator.submitOwnerMessage({
+      prompt: "second",
       messageRef: "msg-2",
       output: createSilentOutput(),
     });
-    expect(secondOutcome.action).toBe("ignored");
-    expect(fake.runCount).toBe(1);
+    const thirdPromise = coordinator.submitOwnerMessage({
+      prompt: "third",
+      messageRef: "msg-3",
+      output: createSilentOutput(),
+    });
+
+    await firstTurnPromise;
+    const secondOutcome = await secondPromise;
+    expect(secondOutcome).toEqual({ action: "ignored", reason: "superseded" });
+
+    await Promise.resolve();
+    expect(fake.runCount).toBe(2);
 
     fake.finishTurn({
       finishReason: "completed",
@@ -254,12 +346,13 @@ describe("TurnCoordinator", () => {
       savedToHistory: true,
     });
 
-    const firstOutcome = await firstTurnPromise;
-    expect(firstOutcome.action).toBe("started");
+    const thirdOutcome = await thirdPromise;
+    expect(thirdOutcome.action).toBe("started");
+    expect(thirdOutcome.result?.finishReason).toBe("completed");
     expect(coordinator.phase).toBe("idle");
   });
 
-  test("accepts messages during tool_executing and drains once via post-tool hook", async () => {
+  test("accepts background context during tool_executing and drains once via post-tool hook", async () => {
     const fake = new FakeTurnEngine();
     const coordinator = new TurnCoordinator({ engine: fake });
 
@@ -272,35 +365,33 @@ describe("TurnCoordinator", () => {
     fake.startTool("tool-1");
     expect(coordinator.phase).toBe("tool_executing");
 
-    const msgDuringTool = await coordinator.submitOwnerMessage({
-      prompt: "Also check <file> & notes",
-      messageRef: "msg-2",
-      output: createSilentOutput(),
-    });
-    expect(msgDuringTool.action).toBe("injected");
+    expect(
+      coordinator.submitBackgroundContext({
+        messageRef: "worker:w-1",
+        text: "Worker finished <file> & notes",
+        dedupKey: "w-1:1",
+      }),
+    ).toBe(true);
 
-    // Duplicate message should be rejected
-    const dupMsg = await coordinator.submitOwnerMessage({
-      prompt: "Also check <file> & notes",
-      messageRef: "msg-2",
-      output: createSilentOutput(),
-    });
-    expect(dupMsg.action).toBe("rejected");
-    expect(dupMsg.reason).toBe("duplicate");
+    // Duplicate background event should be rejected
+    expect(
+      coordinator.submitBackgroundContext({
+        messageRef: "worker:w-1",
+        text: "Worker finished <file> & notes",
+        dedupKey: "w-1:1",
+      }),
+    ).toBe(false);
 
     const drained = fake.drainPostTool();
     expect(drained).toBeDefined();
     expect(drained!.items).toHaveLength(1);
-    expect(drained!.additionalContext).toContain("&lt;file&gt; &amp; notes");
+    expect(drained!.additionalContext).toContain('source="worker_event"');
+    expect(drained!.additionalContext).toContain(
+      "Worker finished <file> & notes",
+    );
 
     // Window is closed after drain
     expect(fake.drainPostTool()).toBeUndefined();
-    const afterDrain = await coordinator.submitOwnerMessage({
-      prompt: "too late",
-      messageRef: "msg-3",
-      output: createSilentOutput(),
-    });
-    expect(afterDrain.action).toBe("rejected");
 
     fake.finishTool("tool-1");
     expect(coordinator.phase).toBe("model_streaming_or_thinking");

@@ -318,8 +318,7 @@ export class DiscordChannel implements ChannelAdapter {
       open: createDiscordAttachmentOpener(att.url),
     }));
 
-    const startedTyping = this.host.isIdle();
-    const typingTimer = startedTyping ? this.startTypingLoop(dmChannel) : null;
+    const typingTimer = this.startTypingLoop(dmChannel);
     try {
       await this.host.submitOwnerMessage(
         {
@@ -330,7 +329,7 @@ export class DiscordChannel implements ChannelAdapter {
         this.createTurnOutput(dmChannel),
       );
     } finally {
-      if (typingTimer) clearInterval(typingTimer);
+      clearInterval(typingTimer);
     }
   }
 

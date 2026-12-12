@@ -49,6 +49,9 @@ export class TurnCoordinator implements TurnDispatcher {
   private currentTrigger: TurnTrigger | null = null;
   private currentTurnId: string | null = null;
   private currentToolCallId: string | null = null;
+  private activeRunPromise: Promise<NedTurnResult> | null = null;
+  private ownerInterruptSeq = 0;
+  private pendingOwnerInterrupts = 0;
   private shuttingDown = false;
 
   constructor(options: TurnCoordinatorOptions) {
@@ -220,9 +223,7 @@ export class TurnCoordinator implements TurnDispatcher {
   }
 
   canAcceptOwnerInput(): boolean {
-    return (
-      this.currentPhase === "idle" || this.currentPhase === "tool_executing"
-    );
+    return !this.shuttingDown && this.currentPhase !== "shutting_down";
   }
 
   async runTurn(
@@ -278,29 +279,39 @@ export class TurnCoordinator implements TurnDispatcher {
       },
     };
 
-    try {
-      const result = await this.engine.runTurn(userPrompt, wiredOptions);
-      this.currentPhase = this.shuttingDown ? "shutting_down" : "finishing";
-      return result;
-    } finally {
-      this.inbox.clear();
-      this.currentToolCallId = null;
-      this.currentTrigger = null;
-      this.currentTurnId = null;
-      this.currentPhase = this.shuttingDown ? "shutting_down" : "idle";
-      if (!this.shuttingDown) {
-        this.notifyBusyChange(false);
-        for (const listener of [...this.idleListeners]) {
-          try {
-            listener();
-          } catch (err) {
-            logger.error("TurnCoordinator onIdle listener failed", err, {
-              subsystem: "engine",
-            });
+    let settled = false;
+    const runPromise = (async () => {
+      try {
+        const result = await this.engine.runTurn(userPrompt, wiredOptions);
+        this.currentPhase = this.shuttingDown ? "shutting_down" : "finishing";
+        return result;
+      } finally {
+        settled = true;
+        this.activeRunPromise = null;
+        this.inbox.clear();
+        this.currentToolCallId = null;
+        this.currentTrigger = null;
+        this.currentTurnId = null;
+        this.currentPhase = this.shuttingDown ? "shutting_down" : "idle";
+        if (!this.shuttingDown && this.pendingOwnerInterrupts === 0) {
+          this.notifyBusyChange(false);
+          for (const listener of [...this.idleListeners]) {
+            try {
+              listener();
+            } catch (err) {
+              logger.error("TurnCoordinator onIdle listener failed", err, {
+                subsystem: "engine",
+              });
+            }
           }
         }
       }
+    })();
+
+    if (!settled) {
+      this.activeRunPromise = runPromise;
     }
+    return await runPromise;
   }
 
   async submitOwnerMessage(options: {
@@ -312,34 +323,39 @@ export class TurnCoordinator implements TurnDispatcher {
       return { action: "ignored", reason: "shutting_down" };
     }
 
-    if (this.currentPhase === "idle") {
-      const result = await this.runTurn(
-        options.prompt,
-        {
-          output: options.output,
-          messageRef: options.messageRef,
-        },
-        "owner_message",
-        "turn",
-      );
-      return { action: "started", result };
-    }
-
-    if (this.currentPhase === "tool_executing") {
-      const submitted = this.inbox.submit({
-        messageRef: options.messageRef,
-        text: options.prompt,
-      });
-      if (submitted.accepted) {
-        return { action: "injected" };
+    if (this.currentPhase !== "idle") {
+      const seq = ++this.ownerInterruptSeq;
+      this.pendingOwnerInterrupts += 1;
+      try {
+        while (
+          this.phase !== "idle" &&
+          !this.shuttingDown &&
+          this.activeRunPromise
+        ) {
+          this.engine.abort("Interrupted by new owner message.");
+          await this.activeRunPromise.catch(() => {});
+        }
+        if (this.shuttingDown || this.phase === "shutting_down") {
+          return { action: "ignored", reason: "shutting_down" };
+        }
+        if (seq !== this.ownerInterruptSeq) {
+          return { action: "ignored", reason: "superseded" };
+        }
+      } finally {
+        this.pendingOwnerInterrupts -= 1;
       }
-      logger.warn(
-        `Rejected active-turn owner message (${options.messageRef}): ${submitted.reason}`,
-      );
-      return { action: "rejected", reason: submitted.reason };
     }
 
-    return { action: "ignored", reason: `busy_${this.currentPhase}` };
+    const result = await this.runTurn(
+      options.prompt,
+      {
+        output: options.output,
+        messageRef: options.messageRef,
+      },
+      "owner_message",
+      "turn",
+    );
+    return { action: "started", result };
   }
 }
 
