@@ -117,3 +117,4 @@ flowchart TB
 - [**Using Ned**](using-ned.md) — Commands, active-turn flow, workers, skills, and scheduled tasks.
 - [**Configuring & Hosting Ned**](configuring-ned.md) — Environment variables, `settings.json`, `systemd` setup, and search providers.
 - [**Ned Automod & Trust Security**](ned-automod.md) — Deep dive into `Automod`, `TrustGate`, and `ApprovalStore`.
+- [**Ned Browser Use**](ned-browser-use.md) — Read-only Obscura browser architecture, SSRF/Automod guards, and visible-viewport reading.

@@ -1,6 +1,6 @@
 # Ned Automod & TrustGate
 
-**Automod** is Ned's isolated security gate for remote **MCP (`run_mcp`)** tool calls. Whenever Ned tries to execute a remote MCP tool, Automod checks whether the action is safe and genuinely authorized by **your** own words—before a single HTTP request leaves your machine.
+**Automod** is Ned's isolated security gate for remote **MCP (`run_mcp`)** tool calls and **read-only `browser`** navigation/interactive actions. Whenever Ned tries to execute a gated MCP or browser action, Automod checks whether the action is safe and genuinely authorized by **your** own words—before a single request leaves your machine. (For browser-specific rules and SSRF isolation, see [Ned Browser Use](ned-browser-use.md).)
 
 ---
 
