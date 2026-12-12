@@ -8,6 +8,7 @@
         "@amaranthic/hernex": "0.9.4",
         "@modelcontextprotocol/sdk": "1.32.2",
         "discord.js": "14.28.1",
+        "ipaddr.js": "^2.5.0",
         "zod": "4.6.7",
       },
       "devDependencies": {

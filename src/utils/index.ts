@@ -1,4 +1,22 @@
 export {
+  BrowserManager,
+  createBrowserManager,
+  getPinnedObscuraAsset,
+  obscuraVersion,
+  resolveBrowserBinaryPath,
+  resolveBrowserBinDir,
+  resolveBrowserMetadataPath,
+  validateBrowserUrl,
+  type BrowserActionOutput,
+  type BrowserClientFactory,
+  type BrowserDnsLookupFn,
+  type BrowserFetchFn,
+  type BrowserInstallMetadata,
+  type BrowserManagerOptions,
+  type BrowserMcpClient,
+  type BrowserPageState,
+} from "./Browser.ts";
+export {
   compactMessages,
   estimateMessagesTokens,
   formatMessagesForCompaction,

@@ -74,7 +74,9 @@ async function collectHomeFileEntries(rootDir: string): Promise<{
       if (dirent.name.includes(".tmp-")) continue;
       if (
         !relPrefix &&
-        (dirent.name === "tmp" || dirent.name === ".approval_key")
+        (dirent.name === "tmp" ||
+          dirent.name === ".approval_key" ||
+          dirent.name === "bin")
       ) {
         continue;
       }

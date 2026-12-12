@@ -7,6 +7,7 @@ export type LogSubsystem =
   | "engine"
   | "tool"
   | "mcp"
+  | "browser"
   | "tasks"
   | "workers"
   | "workspace"

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runCommand } from "../../src/commands/index.ts";
@@ -26,6 +26,9 @@ describe("CommandHandler !archive", () => {
     await writeFile(join(homeDir, "settings.json"), settingsPayload, "utf8");
     await writeFile(join(homeDir, "MEMORY.md"), memoryPayload, "utf8");
     await writeFile(join(homeDir, ".approval_key"), "secret-hmac-key", "utf8");
+    await mkdir(join(homeDir, "bin"), { recursive: true });
+    await writeFile(join(homeDir, "bin", "obscura"), "binary-bytes", "utf8");
+    await writeFile(join(homeDir, "bin", "browser.json"), "{}", "utf8");
 
     const engine = {
       getContextInfo: async () => ({
@@ -51,6 +54,8 @@ describe("CommandHandler !archive", () => {
     const extracted = await new Bun.Archive(archiveBytes).files();
 
     expect(extracted.has(".approval_key")).toBe(false);
+    expect(extracted.has("bin/obscura")).toBe(false);
+    expect(extracted.has("bin/browser.json")).toBe(false);
     expect(await extracted.get("settings.json")?.text()).toBe(settingsPayload);
     expect(await extracted.get("MEMORY.md")?.text()).toBe(memoryPayload);
   });
