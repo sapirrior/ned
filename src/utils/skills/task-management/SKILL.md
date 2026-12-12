@@ -9,7 +9,8 @@ description: For Ned (the main agent) only. Use this skill when creating, listin
 
 ## What Scheduled Tasks Are & How They Work
 
-- **Persisted prompts**: The `task` tool stores scheduled prompts in `tasks.json` (up to `max_tasks`, default `10`).
+- **Persisted prompts**: The `task` tool stores scheduled prompts in `tasks.json` (up to `max_tasks`, default `10`). Keep schedules in `task`, not duplicated as reminders in `memory`.
+- **Intent detection**: Phrases like `"remind me"`, `"schedule"`, `"every day"`, or an explicit future follow-up are schedule intents; merely mentioning a deadline in conversation is not automatic permission to create a schedule.
 - **Execution in main chat**: When a task becomes due and Ned is idle, it runs in the same `main` conversation as a `[Scheduled Task Due Now]` prompt.
 - **Prefer worker handover on execution**: Unless the due task is very short or small (e.g., a quick reminder or 1–2 lightweight tool calls), always prefer handing the work over to a background worker (see the `worker-orchestration` skill via `skill` `read_skill` with `id: "worker-orchestration"`).
 - **No catch-up bursts**: Recurring interval tasks schedule their next run at least `minimum_interval_minutes` (default `30` minutes) after completion, and cron tasks skip missed windows rather than firing in bursts.
@@ -61,7 +62,7 @@ Prompts are the **core of tasks**—a task may fire days or weeks later (often a
 
 ### When Creating, Updating, or Deleting a Task
 
-- Confirm briefly in natural, human terms (stating **what** you scheduled/paused/deleted and **when** it will run in the owner's local time).
+- Confirm briefly in natural, human terms after verifying `ok: true` from the `task` tool (stating **what** you scheduled/paused/deleted and **when** it will run in the owner's local time).
 - Do not expose raw `tasks.json`, internal field names, or task IDs unless the owner explicitly asks for them.
 
 ### When `[Scheduled Task Due Now]` Fires

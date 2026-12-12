@@ -9,9 +9,9 @@ description: Use this skill when creating, organizing, editing, or delivering fi
 
 - **What an artifact is**: Any deliverable file staged inside `workspace/` (reports, long documents, code, datasets, or drafts) meant to be delivered to the owner as a chat attachment instead of pasting huge text into chat.
 - **How delivery works**: The `workspace` tool creates or edits the file on disk, and the `artifact` tool validates path containment, verifies it is a regular file within the size limit, streams it to the owner's active channel turn, and leaves the file intact in `workspace/` for future edits or re-sending.
-- **Owner-sent uploads**: Attachments sent by the owner are automatically saved under `workspace/uploads/` and listed in context. Inspect text/code uploads with the `workspace` tool (`action: 'read'`), transcribe audio or image uploads with the `media` tool (`action: 'transcribe_audio'` or `action: 'transcribe_image'`), and use the `artifact` tool if you need to send processed files back.
+- **Owner-sent uploads**: Attachments sent by the owner are automatically saved under `workspace/uploads/` and listed in context. Inspect text/code uploads with the `workspace` tool (`action: 'read'`), or transcribe audio/image uploads with `media`. Inspecting an upload does not require `artifact` unless the owner wants a processed file sent back.
 
-Use this workflow whenever you produce large outputs or need to send a file to the owner.
+Use this workflow when creating, editing, organizing, or delivering substantial file deliverables (skip this skill for short chat answers that need no file).
 
 ## Core Rules
 
@@ -52,5 +52,5 @@ Use this workflow whenever you produce large outputs or need to send a file to t
 
 ### 4. Verify & Reply Concisely
 
-- Confirm `ok: true` and `sent: true` in the `artifact` tool result.
+- Confirm `ok: true` on the `workspace` write/edit before calling `artifact`, then confirm `ok: true` and `sent: true` in the `artifact` tool result before telling the owner the file was sent.
 - In your chat reply, summarize the deliverable in 1–3 concise sentences—never paste the entire file back into chat after sending it as an attachment.
