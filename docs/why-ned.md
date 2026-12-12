@@ -6,7 +6,29 @@ No Docker Compose stacks, no PostgreSQL, no Redis, no separate worker clusters, 
 
 ---
 
-## 1. What Makes Ned Different
+## 1. Personal Agent vs. AI-Powered Smart Automations
+
+Most tools marketed today as "personal AI agents" are really **AI-powered smart automations**: they can browse the web, control a desktop, click UI buttons, order tickets, or run multi-step workflows on command. That is genuinely useful automation—but **automation alone is not a personal assistant**. Anyone who gives the same automation the same prompt gets the exact same generic behavior.
+
+A **real personal agent** is defined by continuity, judgment, and familiarity—not just how many buttons it can click:
+
+- **It knows _you_:** Your role, your timezone, your ongoing projects, your constraints, and the context from conversations you had last week or last month (`USER.md`, `MEMORY.md`, and searchable `history.db`). You do not start from zero every morning.
+- **It knows _your taste_:** How you like things phrased, whether you want a 3-bullet summary or a deep report, which trade-offs you care about, and what styles you dislike (`SOUL.md` and working notes). Over time, its outputs sound and feel like _your_ assistant, not a generic template.
+- **It knows how to connect with _your work_:** It follows your own playbooks (`skills/`), reads and produces deliverables inside your `workspace/`, schedules recurring check-ins around your routine, and connects to your external tools (`mcp_config.json`) under your explicit approval (`Automod` + `TrustGate`).
+
+| Dimension         | AI-Powered Smart Automation                           | **Real Personal Agent (Ned)**                                                 |
+| :---------------- | :---------------------------------------------------- | :---------------------------------------------------------------------------- |
+| **Core Focus**    | Clicking UIs, ordering tickets, running one-off tasks | Knowing **you**, **your taste**, and **your ongoing work**                    |
+| **Context**       | Stateless or isolated per-task runs                   | Continuous `main` thread + `SOUL.md` / `USER.md` / `MEMORY.md` + `history.db` |
+| **Taste & Style** | Generic output unless re-specified every prompt       | Learns and preserves your preferences, tone, and working rules                |
+| **Workflows**     | Rigid hardcoded scripts                               | Custom cookbooks in `skills/`, sandboxed `workspace/`, and gated `mcp` tools  |
+| **Trust Model**   | Broad host/browser permissions                        | Zero shell access, explicit `"do it"` confirmation for external writes        |
+
+Ned is built around that philosophy first: **personal continuity and taste first, safe execution second.**
+
+---
+
+## 2. What Makes Ned Different
 
 | Area                      | Typical Self-Hosted Agent                      | **Ned**                                                                                                                    |
 | :------------------------ | :--------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------- |
@@ -21,7 +43,7 @@ No Docker Compose stacks, no PostgreSQL, no Redis, no separate worker clusters, 
 
 ---
 
-## 2. Architecture at a Glance
+## 3. Architecture at a Glance
 
 ```mermaid
 flowchart TB
@@ -44,7 +66,7 @@ flowchart TB
 
 ---
 
-## 3. Five Design Principles
+## 4. Five Design Principles
 
 ### 1. Security Without Paranoia Friction
 
@@ -75,7 +97,7 @@ flowchart TB
 
 ---
 
-## 4. Is Ned Right for You?
+## 5. Is Ned Right for You?
 
 | Great Fit                                                                       | Not Built For                                                             |
 | :------------------------------------------------------------------------------ | :------------------------------------------------------------------------ |
