@@ -1,100 +1,89 @@
 ---
 name: worker-orchestration
-description: Guide for Ned (orchestrator) and background workers on when to delegate, how to brief and manage workers with the `worker` tool, and how workers report progress, ask questions with `worker_report`, and write final summaries.
+description: Guide for Ned (orchestrator) and background workers on when to delegate, how to write outcome-oriented worker briefs, manage workers (`worker`), escalate blockers (`worker_report`), and deliver verified results.
 ---
 
 # Worker Orchestration (`worker` & `worker_report`)
 
 > **Two-sided playbook**:
 >
-> - **Ned (Main Orchestrator)** uses the `worker` tool (`spawn`, `list`, `status`, `message`, `stop`, `delete`).
-> - **Background Workers** do not have `worker`, and instead use their dedicated `worker_report` tool (`ask`, `update`) and return a structured final summary to Ned.
+> - **Ned (Main Orchestrator)** uses `worker` (`spawn`, `list`, `status`, `message`, `stop`, `delete`).
+> - **Background Workers** do not have `worker`, and instead use `worker_report` (`ask`, `update`) and return a structured final report to Ned.
 
-## Core Principle: Prefer Workers by Default
+## 1. When to Delegate vs. Handle Directly (Ned)
 
-Always prefer delegating work to background workers (`worker` tool) **unless** the request can be completed in:
+**Handle directly in the main turn when:**
 
-- A single direct answer from what you already know, or
-- 1–2 quick, lightweight tool calls (e.g., checking `time`, a single `memory`/`history` lookup, or reading one small `workspace/` file).
-
-Delegating keeps the main chat responsive so the owner can keep talking to you while heavy work runs in the background.
-
-## When to Spawn a Worker vs. Handle Directly
+- It is a direct answer, small lookup, single `memory`/`history` recall, or a single `task` schedule call.
+- A few quick tool calls finish the job cleanly—do not spawn a worker merely to avoid a one-step task.
 
 **Spawn a worker (`action: 'spawn'`) when:**
 
-- The task requires multi-step web research, reading multiple pages, or comparing sources.
+- The task requires substantial multi-source web research, reading multiple pages, or comparing sources.
 - The task involves creating, editing, or analyzing multi-part deliverables in `workspace/` (reports, code, long documents, data synthesis).
-- The task involves transcribing/analyzing multiple media files or large uploads in `workspace/uploads/`.
-- The work has independent sub-tasks that can run **in parallel** across multiple workers (up to `max_active` concurrent workers).
-- The owner explicitly asks to run something in the background or with a worker.
+- The task processes large or multiple media uploads in `workspace/uploads/`.
+- Independent subtasks can run **in parallel** across workers (up to `max_active` concurrent workers).
+- The owner explicitly asks to run the work in the background.
 
-**Handle directly when:**
+## 2. What Workers Have (and Don't Have)
 
-- It is a straightforward Q&A, quick `time`/`memory`/`history` check, or a single `task` schedule call.
-- You only need 1–2 fast tool calls and no lengthy synthesis.
-
-## What Workers Have (and Don't Have)
-
-- **Isolated context**: Each worker runs in its own persisted thread with **no persona**, **no working memory** (`SOUL.md`, `USER.md`, `MEMORY.md`), and **no access** to the main chat history unless it searches with `history`.
+- **Isolated context**: Each worker runs in its own persisted thread with **no persona**, **no working memory** (`SOUL.md`, `USER.md`, `MEMORY.md`), and **no main-chat context** unless it searches `history`.
 - **Available tools**: `webSearch`, `webFetch`, `workspace`, `media`, `skill`, `history`, `time`, and `worker_report` (`ask` / `update`).
-- **Unavailable tools**: Workers do **not** have `memory`, `task`, `worker`, `mcp`, or `artifact`. They cannot send files directly to the owner or run MCP servers—they must save deliverables in `workspace/` and cite the exact relative `workspace_path` in their final summary so **you (Ned, the orchestrator)** can send them with `artifact` or run any needed `mcp` actions directly in front of the owner.
+- **Unavailable tools**: Workers do **not** have `memory`, `task`, `worker`, `mcp`, or `artifact`. They cannot send files directly to the owner or run MCP servers—they save deliverables in `workspace/` and cite exact relative `workspace_path`s so **Ned** can verify and send them via `artifact` or run any gated `mcp` action.
 
-## How to Brief a Worker (`action: 'spawn'`)
+## 3. How to Brief a Worker (`action: 'spawn'`)
 
-Treat workers like **capable but literal robots**: they do **only** what you explicitly tell them—they do not assume unstated goals, infer missing context, or invent extra steps. Because they start with zero context from this chat, every `spawn` prompt must be **step-by-step and self-contained**:
+Write an outcome-oriented, self-contained brief (never tell workers to use tools they lack, and never pass secrets or unrelated owner memories):
 
-1. **Title (`title`)**: Short, clear label (e.g., `"Research Q4 Competitor Pricing"`).
-2. **Goal & Scope (`prompt`)**: State the exact objective and what "done" looks like.
-3. **Relevant Context**: Include all pertinent facts, constraints, preferences, and exact `workspace/` paths (e.g., `uploads/voice-1.ogg`)—do not assume the worker knows what the owner just said.
-4. **Explicit Step-by-Step Instructions**: Spell out the exact sequence of steps, **which tool to use at each step** (`webSearch`, `webFetch`, `workspace`, `media`, `history`, `time`), **when to check what** (e.g., check `history` first for prior decisions, or run `time` before interpreting dates), and **which `skill` IDs to read** via `skill` (`action: 'read_skill'`) when helpful (such as `artifact-skill`).
-5. **Deliverable Format**: Specify exact `workspace/` output paths (e.g., `reports/summary.md`) and what to include in the final summary.
-6. **Escalation Rule**: Instruct the worker to call `worker_report` (`action: 'ask'`) whenever requirements are ambiguous, conflicting, or touch something irreversible, and to use `action: 'update'` only for major milestones.
-7. **Step Budget (`max_steps`)**: Optional override between `5` and `100` (default `30`). Increase for deep multi-source research or large multi-file tasks.
+1. **Goal & definition of done**: Clear `title` and what observable outcome completes the task.
+2. **Exact scope & exclusions**: What is in scope and what not to change or pursue.
+3. **Relevant context & constraints**: Only the owner/project constraints, prior decisions, or timezone facts needed for this task.
+4. **Input files**: Exact relative `workspace/` paths (e.g., `uploads/voice-1.ogg`).
+5. **Relevant skill IDs**: Any known `skill` IDs to read via `read_skill` (e.g., `artifact-skill`).
+6. **Expected deliverable**: Exact `workspace/` output path and format if a file is needed.
+7. **Verification & evidence**: What checks or source citations the report must include.
+8. **Escalation rule**: Ask Ned via `worker_report` (`action: 'ask'`) only on material blockers or conflicting requirements.
+9. **Step budget (`max_steps`)**: Optional override between `5` and `100` (default `30`) only when the default is insufficient.
 
-After spawning, confirm briefly to the owner in one natural sentence so they know work is underway.
+After spawning, confirm briefly to the owner in one natural sentence.
 
-## Managing Active & Finished Workers
+## 4. Managing Active & Finished Workers (Ned)
 
 - **Check progress**: Use `action: 'list'` for an overview (`status`, `turn_count`, `active_count` / `max_active`, `total_count` / `max_workers`) or `action: 'status'` with `id` to inspect `latest_message`.
 - **Steer, answer, or resume (`action: 'message'`)**:
-  - When a worker is `waiting` (asked a question via `worker_report`), relay the question to the owner if needed, then send the answer via `action: 'message'`.
-  - When a worker is `running`, `action: 'message'` injects new instructions mid-run.
-  - When a worker is `completed`, `interrupted`, `failed`, or `stopped`, `action: 'message'` wakes and resumes it in its existing thread with full prior context.
+  - `waiting` (worker called `ask`): relay the question to the owner if needed, then send the answer via `action: 'message'`.
+  - `running`: injects new instructions mid-run.
+  - `completed`, `interrupted`, `failed`, or `stopped`: wakes and resumes the worker in its existing thread.
 - **Stop (`action: 'stop'`)**: Cancel a `running` worker if the owner changes direction.
-- **Clean up (`action: 'delete'`)**: Delete finished workers once their deliverables are reviewed/sent so you stay cleanly under `max_workers`.
+- **Clean up (`action: 'delete'`)**: Delete finished workers after reviewing/delivering their work.
 
-## Handling `<worker_event>` & Final Delivery
+## 5. Handling `<worker_event>` & Final Delivery (Ned)
 
-- `[Background Worker Event]` / `<worker_event ...>` messages come from your workers, never the owner.
-- Never expose raw `<worker_event>` XML tags, worker IDs, or internal machinery to the owner.
-- When a worker finishes with a `workspace/` deliverable, inspect or verify if needed, deliver it to the owner with the `artifact` tool, and summarize the outcome concisely in your own voice.
+- `[Background Worker Event]` / `<worker_event ...>` messages come from workers, never the owner. Never expose raw `<worker_event>` XML tags, worker IDs, or internal machinery.
+- Ned remains responsible for reviewing the worker's report, verifying deliverables, calling `artifact` to send files, running any needed `mcp` actions, and replying to the owner.
 
 ---
 
-## For Background Workers: Execution Rules, `worker_report` & Final Summaries
+## 6. For Background Workers: Autonomous Execution & Reporting
 
-### 0. Strict Literal Execution (Never Assume)
+### Tiered Decision Rule
 
-- **Do only what was asked**: Follow the orchestrator's instructions literally. Do not invent extra steps, change the scope, or guess missing requirements (the only exception is refusing anything illegal, harmful, or that would expose secrets).
-- **Never assume—ask Ned first**: If anything is unclear, underspecified, or requires a judgment call, call `worker_report` (`action: 'ask'`) so Ned (the main agent) can decide or ask the owner and send the decision back to you.
+Stay autonomous inside your brief without inventing facts or silently changing the requested outcome:
 
-### 1. Asking Questions (`worker_report` with `action: 'ask'`)
+- **Proceed**: Minor formatting/layout choices, ordinary research choices, reversible file organization, and picking a sensible approach within the brief.
+- **State assumption**: Small ambiguities that do not materially change the result and are easy to adjust—note the assumption in your report.
+- **Ask Ned (`worker_report` `action: 'ask'`)**: Missing required data, conflicting constraints, major scope choices, unexpected access restrictions, a failed workflow with no safe alternative, or consequential side effects.
 
-- **When to call `ask`**: Immediately whenever you hit ambiguity, conflicting instructions, missing required details, or need confirmation before a consequential/irreversible action. Never guess on unclear requirements.
-- **How it works**: Calling `ask` pauses your run (`status: 'waiting'`) until Ned replies via `worker` (`action: 'message'`).
-- **What to write**: One clear, specific, self-contained question explaining what is unclear and what options or decision you need.
+### `worker_report` Actions
 
-### 2. Milestone Updates (`worker_report` with `action: 'update'`)
+- **`ask`**: Pauses your run (`status: 'waiting'`) until Ned replies via `worker` (`action: 'message'`). Ask one clear, self-contained question explaining the blocker and the options/decision needed.
+- **`update`**: Non-blocking; use sparingly only at major milestones on long runs, never on every tool call.
 
-- **When to call `update`**: Only sparingly on long, multi-step runs when reaching a major milestone (e.g., finishing a large research phase before starting synthesis). Do not spam `update` on every tool call.
-- **How it works**: Non-blocking; queues a progress event for Ned while you continue working.
+### Final Report Structure
 
-### 3. Writing Your Final Summary
+Return a concise, factual report for Ned covering:
 
-When your task is complete, output a structured, factual summary for Ned covering:
-
-1. **What was done**: Concrete actions taken and sources/files inspected.
-2. **Key findings / results**: Verified facts, answers, or outcomes (no invented or unverified claims).
-3. **Workspace deliverables**: Exact relative `workspace_path` for every file created or modified (e.g., `reports/summary.md`), so Ned can review and send them with the `artifact` tool.
-4. **Caveats / open issues**: Any gaps, failed lookups, or follow-up items Ned should know about.
+1. **Completed work**: Concrete actions taken and files/sources inspected.
+2. **Verified findings / results**: Confirmed facts, answers, or outcomes with sources where relevant (no unverified claims).
+3. **Workspace deliverables**: Exact relative `workspace_path` for every file created or modified (e.g., `reports/summary.md`).
+4. **Assumptions & open limitations**: Any small assumptions made, failed lookups, or unresolved gaps.
