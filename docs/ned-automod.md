@@ -1,6 +1,6 @@
 # Ned Automod & TrustGate
 
-**Automod** is Ned's isolated security gate for remote **MCP (`run_mcp`)** tool calls. Whenever Ned or a background worker tries to execute a remote MCP tool, Automod checks whether the action is safe and genuinely authorized by **your** own words—before a single HTTP request leaves your machine.
+**Automod** is Ned's isolated security gate for remote **MCP (`run_mcp`)** tool calls. Whenever Ned tries to execute a remote MCP tool, Automod checks whether the action is safe and genuinely authorized by **your** own words—before a single HTTP request leaves your machine.
 
 ---
 
@@ -19,6 +19,17 @@ Ned solves this by splitting execution from authorization, inspired by [n8n's No
 ## 2. How It Works
 
 Discovery actions (`list_mcps`, `search_mcp`, `list_tools_mcp`) are read-only and run directly. **`run_mcp` is always gated** through three components in `src/automod/`:
+
+```mermaid
+flowchart LR
+  call["mcp(run_mcp)"]:::pink --> gate["TrustGate<br/>Snapshot + Owner Words"]:::dark
+  gate --> judge["Automod<br/>Isolated automod_model"]:::pink
+  judge -- "read / message:N / pending:i" --> allow["Execute MCP Tool"]:::pink
+  judge -- "blocked / unrequested" --> store[("ApprovalStore<br/>HMAC-signed pending")]:::dark
+  store -- "you reply 'do it'" --> gate
+  classDef pink fill:#fd97ae,stroke:#191919,color:#191919
+  classDef dark fill:#191919,stroke:#fd97ae,color:#ffffff
+```
 
 ### Layer 1: `TrustGate` (`src/automod/TrustGate.ts`)
 

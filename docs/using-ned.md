@@ -45,6 +45,16 @@ Ned runs **one turn at a time** so replies never collide or get out of order. Wh
 
 1. **Ned is idle**: Your message starts a new turn right away.
 2. **Ned is busy** (thinking, streaming text, or running a tool): Ned **safely stops the active turn** on the same thread, waits for it to finish cleaning up, and immediately runs your new message as the next turn. (If you just want to cancel without sending a new prompt, send `!stop`.)
+3. **Replying to an older message**: If you use your channel's **Reply** feature, texts `<= 1,500` characters are included inline in `<replied_to>`, while longer texts are saved to `workspace/uploads/msg-reply-<uuid>.txt` so Ned can read them without bloating the prompt.
+
+```mermaid
+flowchart LR
+  dm(["New Owner Message"]):::pink --> check{"Ned busy?"}:::dark
+  check -- "No (idle)" --> run["Run New Turn"]:::pink
+  check -- "Yes" --> abort["Safely Abort Active Turn<br/>&amp; Wait for Cleanup"]:::dark --> run
+  classDef pink fill:#fd97ae,stroke:#191919,color:#191919
+  classDef dark fill:#191919,stroke:#fd97ae,color:#ffffff
+```
 
 ---
 

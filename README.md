@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <sub><a href="#what-ned-does">What Ned does</a> · <a href="#your-word">Your word</a> · <a href="#under-the-hood">Under the hood</a> · <a href="#quick-start">Quick start</a> · <a href="#documentation">Documentation</a></sub>
+  <sub><a href="docs/why-ned.md">Why Ned</a> · <a href="#what-ned-does">What Ned does</a> · <a href="#your-word">Your word</a> · <a href="#under-the-hood">Under the hood</a> · <a href="#quick-start">Quick start</a> · <a href="#documentation">Documentation</a></sub>
 </p>
 
 <br />
@@ -115,6 +115,7 @@ Once connected, DM your bot on Discord. Use `!context`, `!info`, `!tasks`, `!wor
 
 <h2 align="center">Documentation</h2>
 
+- [**Why Ned**](docs/why-ned.md) — What makes Ned different, architecture overview, and when Ned is the right fit.
 - [**Using Ned**](docs/using-ned.md) — Chat commands, active-turn message handling, background workers, skills, workspace & uploads, memory, and scheduled tasks.
 - [**Configuring & Hosting Ned**](docs/configuring-ned.md) — VPS / `systemd` setup, environment variables vs. `settings.json`, custom provider URLs, and backups.
 - [**Ned Automod & Trust Security**](docs/ned-automod.md) — How `Automod`, `TrustGate`, and HMAC-signed `approvals.json` protect `run_mcp`, model tips, and honest trade-offs.
