@@ -531,10 +531,14 @@ export async function runCommand(
         `ned-home-${stamp}-${crypto.randomUUID()}.tar.gz`,
       );
 
-      const fileMap: Record<string, Blob> = {};
-      for (const entry of entries) {
-        fileMap[entry.relPath] = Bun.file(entry.absPath);
-      }
+      const fileEntries = await Promise.all(
+        entries.map(
+          async (entry) =>
+            [entry.relPath, await Bun.file(entry.absPath).bytes()] as const,
+        ),
+      );
+      const fileMap: Record<string, Uint8Array> =
+        Object.fromEntries(fileEntries);
 
       try {
         await Bun.Archive.write(tempPath, fileMap, { compress: "gzip" });
