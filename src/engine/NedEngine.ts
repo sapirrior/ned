@@ -244,6 +244,7 @@ export class NedEngine implements TurnDispatcher {
   private activeTurnMessageRef: string | undefined;
   private activeTurnStartedAtUtc: string | undefined;
   private activeLatestAssistantText: string | undefined;
+  private activeAbortReason: string | null = null;
 
   constructor(options: NedEngineOptions = {}) {
     this.homeDir = options.homeDir ?? resolveHomeDir();
@@ -383,6 +384,13 @@ export class NedEngine implements TurnDispatcher {
             };
           },
           onError: (context) => {
+            if (this.isExpectedAbort(context.error)) {
+              logger.info(
+                `Engine turn interrupted (${context.origin}, turn ${context.turnIndex}): ${this.activeAbortReason ?? (context.error instanceof Error ? context.error.message : String(context.error))}`,
+                { subsystem: "engine" },
+              );
+              return;
+            }
             logger.error(
               `Engine error (${context.origin}, turn ${context.turnIndex})`,
               context.error,
@@ -761,7 +769,17 @@ export class NedEngine implements TurnDispatcher {
     return running.length;
   }
 
+  private isExpectedAbort(err: unknown): boolean {
+    return (
+      this.activeAbortReason !== null ||
+      (err instanceof Error && err.name === "AbortError")
+    );
+  }
+
   abort(reason?: string): void {
+    if (this.running) {
+      this.activeAbortReason = reason ?? "Turn aborted.";
+    }
     this.engine.abort(reason);
   }
 
@@ -801,6 +819,7 @@ export class NedEngine implements TurnDispatcher {
     });
 
     this.running = true;
+    this.activeAbortReason = null;
     this.activeOutput = options.output;
     this.activePostToolDrainer = options.onDrainPostToolContext;
     this.pendingInjectedHistoryItems = [];
@@ -929,10 +948,21 @@ export class NedEngine implements TurnDispatcher {
               this.lastStepTokens = stepTokens;
             }
           } else if (event.type === "error" && event.isFatal) {
-            logger.error(`Fatal engine event (${event.origin})`, event.error, {
-              subsystem: "engine",
-            });
-            hadFatalError = true;
+            if (this.isExpectedAbort(event.error)) {
+              logger.info(
+                `Engine turn aborted (${event.origin}): ${this.activeAbortReason ?? (event.error instanceof Error ? event.error.message : String(event.error))}`,
+                { subsystem: "engine" },
+              );
+            } else {
+              logger.error(
+                `Fatal engine event (${event.origin})`,
+                event.error,
+                {
+                  subsystem: "engine",
+                },
+              );
+              hadFatalError = true;
+            }
           } else if (event.type === "turnFinished") {
             finishReason = event.finishReason;
             usage = event.totalUsage;
@@ -976,6 +1006,7 @@ export class NedEngine implements TurnDispatcher {
         this.activeTurnStartedAtUtc = undefined;
         this.activeLatestAssistantText = undefined;
         this.activeTurnPromise = undefined;
+        this.activeAbortReason = null;
         this.running = false;
       }
     })();

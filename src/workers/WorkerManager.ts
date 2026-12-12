@@ -486,6 +486,17 @@ export class WorkerManager implements WorkerControl {
             };
           },
           onError: (context) => {
+            if (
+              runRef.waitingQuestion ||
+              runRef.stopRequested ||
+              this.shuttingDown
+            ) {
+              logger.info(
+                `Worker turn interrupted (${context.origin}, turn ${context.turnIndex})`,
+                { subsystem: "workers", workerId: record.id },
+              );
+              return;
+            }
             logger.error(
               `Worker engine error (${context.origin}, turn ${context.turnIndex})`,
               context.error,
@@ -576,15 +587,26 @@ export class WorkerManager implements WorkerControl {
             runRef.lastStepTokens = stepTokens;
           }
         } else if (event.type === "error" && event.isFatal) {
-          hadFatalError = true;
-          fatalErrorMessage =
-            event.error instanceof Error
-              ? event.error.message
-              : String(event.error);
-          logger.error(`Fatal worker event (${event.origin})`, event.error, {
-            subsystem: "workers",
-            workerId: record.id,
-          });
+          if (
+            runRef.waitingQuestion ||
+            runRef.stopRequested ||
+            this.shuttingDown
+          ) {
+            logger.info(`Worker turn aborted (${event.origin})`, {
+              subsystem: "workers",
+              workerId: record.id,
+            });
+          } else {
+            hadFatalError = true;
+            fatalErrorMessage =
+              event.error instanceof Error
+                ? event.error.message
+                : String(event.error);
+            logger.error(`Fatal worker event (${event.origin})`, event.error, {
+              subsystem: "workers",
+              workerId: record.id,
+            });
+          }
         } else if (event.type === "turnFinished") {
           finishReason = event.finishReason;
           logger.info(`Worker turn finished (${event.finishReason})`, {
@@ -599,12 +621,19 @@ export class WorkerManager implements WorkerControl {
         lastAssistantText = currentText.trim();
       }
     } catch (err) {
-      hadFatalError = true;
-      fatalErrorMessage = err instanceof Error ? err.message : String(err);
-      logger.error("Worker turn threw exception", err, {
-        subsystem: "workers",
-        workerId: record.id,
-      });
+      if (runRef.waitingQuestion || runRef.stopRequested || this.shuttingDown) {
+        logger.info("Worker turn aborted cleanly", {
+          subsystem: "workers",
+          workerId: record.id,
+        });
+      } else {
+        hadFatalError = true;
+        fatalErrorMessage = err instanceof Error ? err.message : String(err);
+        logger.error("Worker turn threw exception", err, {
+          subsystem: "workers",
+          workerId: record.id,
+        });
+      }
     } finally {
       this.activeRunners.delete(record.id);
 
