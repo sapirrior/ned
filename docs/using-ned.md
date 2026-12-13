@@ -20,7 +20,7 @@ All commands start with your configured command prefix (by default `!`) and repl
 | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `!stop`                          | Immediately stops Ned's active response. This is the **only** command that works while Ned is busy (along with `!stopworkers`).                                                                                                                                                                             |
 | `!stopworkers`                   | Stops all currently running background workers.                                                                                                                                                                                                                                                             |
-| `!clear`                         | Clears the active `main` conversation transcript so you can start fresh (Ned also auto-compacts at 75% context usage). Your `memories/` (`SOUL.md`, `USER.md`, `MEMORY.md`), `history.db`, `workspace/`, and `tasks.json` are **kept safe**.                                                                |
+| `!clear`                         | Clears the active `main` conversation transcript and resets the MCP authorization history boundary so you can start fresh (Ned also auto-compacts at 75% context usage). Your `memories/` (`SOUL.md`, `USER.md`, `MEMORY.md`), `history.db`, `workspace/`, and `tasks.json` are **kept safe**.                                                                |
 | `!soul`                          | Shows the current contents of `SOUL.md`.                                                                                                                                                                                                                                                                    |
 | `!soul <text>`                   | Replaces `SOUL.md` with `<text>` (useful for tuning Ned's personality or tone).                                                                                                                                                                                                                             |
 | `!model`                         | Shows the currently active AI model.                                                                                                                                                                                                                                                                        |
@@ -80,6 +80,9 @@ Ned has two kinds of memory:
   - These files are injected into the **system prompt** at the start of every turn (not repeated inside every chat message). You can ask Ned to remember or forget things anytime.
 - **Searchable History (`history.db`):**
   - Completed turns (messages, tool calls, and tool-injected follow-ups) are stored in SQLite with full-text search. Even after `!clear` or auto-compaction, Ned can still search old conversations if you ask.
+  - A lightweight `history_meta` table (created automatically via `CREATE TABLE IF NOT EXISTS`, preserving existing `history.db` data) records the `!clear` boundary so older pre-`!clear` messages remain searchable without authorizing new MCP actions.
+- **Oversized Tool Output Spillover (`uploads/tool-result-<uuid>.txt`):**
+  - If any tool (except `webFetch`) returns more than `24,000` characters, Ned automatically writes the full output to `workspace/uploads/tool-result-<uuid>.txt` and returns a `4,000`-character preview with `full_output_path` so it can read the rest cleanly in chunks.
 
 ---
 
@@ -87,7 +90,7 @@ Ned has two kinds of memory:
 
 You can ask Ned in plain language to remind you about something later or run a recurring check (for example, _"Remind me at 18:00 UTC to check the deploy"_ or _"Remind me every hour to stretch"_).
 
-- **One-time tasks** run once at the scheduled UTC time and are removed once completed.
+- **One-time tasks** run once at the scheduled UTC time and are removed once completed (if a run hits `maxSteps`, `lengthExceeded`, or `contentFilter` before finishing, it is paused with `last_error` instead of being deleted).
 - **Recurring tasks** run at least **30 minutes after the previous run finishes** (to prevent overlapping or catch-up bursts if Ned was offline).
 - When a task is due, it runs right in your **same main DM conversation** and replies to you there.
 - You can ask Ned to list, update, or cancel your scheduled tasks anytime.

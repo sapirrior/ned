@@ -4,6 +4,38 @@ All notable changes to Ned will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.7] - 2026-12-13
+
+Reliability, concurrency, and security-hardening release addressing compaction cancellation and rollback safety, MCP approval atomicity, `!clear` authorization boundaries, bounded search caching, worker lifecycle guards, oversized tool-output spillover, graceful shutdown settlement, and accurate incomplete-turn status reporting.
+
+### Added
+
+- **Centralized Tool-Output Upload Spillover (`NedToolRegistry.ts`, `Defaults.ts`)**
+  - Wrapped all tools in `createNedToolRegistry()` and `createWorkerToolRegistry()` (excluding Hernex's already-optimized `webFetch`) with `wrapToolWithOutputSpillover()`.
+  - Any tool output exceeding `24,000` characters (`defaultToolOutputMaxChars`) is written to `workspace/uploads/tool-result-<uuid>.txt` and returns a `4,000`-character preview (`defaultToolOutputPreviewChars`), `full_output_path`, and `workspace(action="read")` guidance.
+- **`history.db` Authorization Reset Boundary (`HistoryStore.ts`, `NedEngine.ts`)**
+  - Added a `history_meta` table in `history.db` via `CREATE TABLE IF NOT EXISTS` (non-breaking for existing `history.db` databases; existing rows remain intact and searchable) to persist `auth_reset_min_id` on `!clear` (`resetChat()`).
+  - `getTrustGateSnapshot()` filters out `history.db` rows at or below `auth_reset_min_id` so pre-`!clear` owner messages cannot authorize MCP calls in a newly cleared chat.
+
+### Changed & Fixed
+
+- **Abort-Aware Auto-Compaction (`ContextFinder.ts`, `Compactor.ts`, `NedEngine.ts`)**
+  - Propagated per-turn `AbortSignal` from `NedEngine.abort()` into `maybeAutoCompact()`, `maybeCompactThread()`, `findModelContextLimit()`, and `compactMessages()` so interrupting an active turn cancels in-flight compaction before it mutates the thread or replaces `this.engine`.
+- **Rollback-Safe Thread Compaction (`Compactor.ts`)**
+  - Replaced destructive delete-first compaction with two-phase stage-and-commit: stages and verifies the compacted seed transcript under a temporary `compact-<uuid>` thread first, snapshots the original thread metadata/transcript, and restores it on any commit failure.
+- **Atomic One-Time MCP Approval Claiming (`ApprovalStore.ts`, `TrustGate.ts`, `McpTool.ts`)**
+  - Replaced non-atomic `ApprovalStore.consume()` with `claimApproval()` inside `ApprovalStore.enqueue()`, verifying HMAC integrity, expiry, target/arguments hash, and unconsumed `confirmerKey` before mutating state so concurrent `run_mcp` calls allow at most one winner and forbid auto-retry on `alreadyClaimed`.
+- **MCP `structuredContent` Budget (`McpManager.ts`)**
+  - Enforced `maxOutputChars` across `text` + `structuredContent` in `callTool()`, omitting `structuredContent` and setting `truncated: true` when combined output exceeds the cap.
+- **Bounded TTL-Aware LRU Web Search Cache (`WebSearchAccess.ts`)**
+  - Bounded the search cache by both entry count (`cacheMaxEntries = 256`) and serialized byte size (`cacheMaxBytes = 4 MiB`), evicting expired entries on lookup and pruning on insertion.
+- **Worker Lifecycle, Concurrency Reservation & Safe Deletion (`WorkerManager.ts`)**
+  - Reserved active slots synchronously across `spawn()`, `sendMessage()`, and `launchWorkerTurn()`, wrapped the full setup + run lifecycle in one outer `try/catch/finally`, propagated `AbortController` to setup compaction, denied post-stop tool calls, and blocked `delete()` while a worker is active or initializing.
+- **Deferred Shutdown `history.db` Close (`Application.ts`, `NedEngine.ts`, `WorkerManager.ts`)**
+  - Updated `NedEngine.waitForIdle()` and `WorkerManager.stopAll()` to return `Promise<boolean>` settlement status and deferred `engine.close()` until active turns and workers settle when the 5-second shutdown wait times out.
+- **Accurate Incomplete-Turn Status (`TaskManager.ts`, `WorkerManager.ts`)**
+  - Required `finishReason === "completed"` for clean completion; incomplete `maxSteps`, `lengthExceeded`, `contentFilter`, and `vetoed` runs now pause one-shot tasks with `last_error` (instead of deleting them) and mark workers `"failed"`.
+
 ## [0.1.6] - 2026-12-12
 
 Behavioral quality and skill-discoverability release refining Ned's prompts, per-turn skill catalogue, worker autonomy boundaries, media intent handling, and compaction continuity.

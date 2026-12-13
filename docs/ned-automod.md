@@ -52,7 +52,8 @@ flowchart LR
 ### Layer 3: `ApprovalStore` (`src/automod/ApprovalStore.ts`)
 
 - Saves blocked proposals (`x`) and spent confirmation keys in **`<NED_HOME>/approvals.json`** (30-minute TTL, max 20 pending, max 200 consumed refs).
-- **One-time replay protection:** Once `"do it"` unlocks proposal `x`, that message key is marked consumed (`can_authorize: false`), so it can never be reused for a different tool or target.
+- **Atomic one-time claim & replay protection:** `claimApproval()` runs an atomic compare-and-claim inside `ApprovalStore`'s serialized queue (verifying HMAC integrity, expiry, target/arguments hash, and unconsumed confirmation key), so concurrent `run_mcp` calls allow at most one winner and `"do it"` can never be replayed.
+- **`!clear` authorization boundary:** Running `!clear` clears pending proposals in `approvals.json` and records a reset watermark in `history.db` (`history_meta`) so pre-`!clear` owner messages cannot authorize new MCP calls.
 - **HMAC-SHA256 tamper protection:** Every write is signed with `<NED_HOME>/.approval_key` (`0600`, excluded from `!archive`). If anyone modifies `approvals.json` by hand or deletes `.approval_key`, `ApprovalStore` logs a warning and **wipes all pending approvals immediately**.
 
 ### Why Workers Don't Have MCP
