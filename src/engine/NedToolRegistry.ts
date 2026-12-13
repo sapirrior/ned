@@ -4,6 +4,10 @@ import {
   ToolRegistry,
 } from "@amaranthic/hernex";
 import type { TrustGate } from "../automod/index.ts";
+import {
+  defaultToolOutputMaxChars,
+  defaultToolOutputPreviewChars,
+} from "../constants/index.ts";
 import type {
   TurnOutput,
   WorkerControl,
@@ -29,7 +33,8 @@ import {
   type ResolvedMediaProvider,
 } from "../tools/index.ts";
 import type { WebSearchAccess } from "../utils/index.ts";
-import type { WorkspaceService } from "../workspace/index.ts";
+import { logger } from "../utils/index.ts";
+import { UploadService, type WorkspaceService } from "../workspace/index.ts";
 
 export interface NedToolContext {
   readonly homeDir: string;
@@ -133,6 +138,103 @@ const coreToolProviders: readonly NedToolProvider[] = [
   ],
 ];
 
+const spilloverExcludedToolNames = new Set(["webFetch"]);
+const preservedSpilloverFields = [
+  "ok",
+  "action",
+  "is_error",
+  "server_id",
+  "tool_name",
+  "provider",
+] as const;
+
+function pickPreservedSpilloverFields(
+  result: unknown,
+): Record<string, unknown> {
+  if (!result || typeof result !== "object" || Array.isArray(result)) {
+    return {};
+  }
+  const source = result as Record<string, unknown>;
+  const picked: Record<string, unknown> = {};
+  for (const key of preservedSpilloverFields) {
+    if (source[key] !== undefined) {
+      picked[key] = source[key];
+    }
+  }
+  return picked;
+}
+
+function serializeToolResult(result: unknown): string {
+  if (typeof result === "string") {
+    return result;
+  }
+  try {
+    return JSON.stringify(result, null, 2) ?? String(result);
+  } catch {
+    return String(result);
+  }
+}
+
+export function wrapToolWithOutputSpillover(
+  tool: AgentTool,
+  workspace: WorkspaceService,
+  maxChars: number = defaultToolOutputMaxChars,
+  previewChars: number = defaultToolOutputPreviewChars,
+): AgentTool {
+  if (spilloverExcludedToolNames.has(tool.name)) {
+    return tool;
+  }
+
+  const uploadService = new UploadService({ workspace });
+
+  return new Proxy(tool, {
+    get(target, prop, receiver) {
+      if (prop === "execute") {
+        return async (args: unknown, context: unknown) => {
+          const result = await target.execute(args as never, context as never);
+          const serialized = serializeToolResult(result);
+          if (serialized.length <= maxChars) {
+            return result;
+          }
+
+          const preserved = pickPreservedSpilloverFields(result);
+          const preview = serialized.slice(0, previewChars);
+
+          try {
+            const saved = await uploadService.saveTextUpload(
+              `tool-result-${crypto.randomUUID()}`,
+              ".txt",
+              serialized,
+            );
+            return {
+              ...preserved,
+              truncated: true,
+              full_output_path: saved.path,
+              full_output_chars: serialized.length,
+              preview,
+              guidance: `Full tool output (${serialized.length} chars) exceeded the ${maxChars}-char limit and was saved to "${saved.path}". Use workspace(action="read", path="${saved.path}", offset=0, limit=200) to inspect specific sections.`,
+            };
+          } catch (err) {
+            logger.warn(
+              `Failed to spill oversized output for tool "${target.name}" to uploads/: ${err instanceof Error ? err.message : String(err)}`,
+              { subsystem: "tool" },
+            );
+            return {
+              ...preserved,
+              truncated: true,
+              full_output_chars: serialized.length,
+              preview,
+            };
+          }
+        };
+      }
+
+      const value = Reflect.get(target, prop, receiver);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
 export function createNedToolRegistry(
   ctx: NedToolContext,
   extraProviders: readonly NedToolProvider[] = [],
@@ -141,7 +243,9 @@ export function createNedToolRegistry(
 
   for (const provider of [...coreToolProviders, ...extraProviders]) {
     for (const tool of provider(ctx)) {
-      registry.register(tool);
+      registry.register(
+        wrapToolWithOutputSpillover(tool, ctx.workspaceService),
+      );
     }
   }
 
@@ -152,16 +256,19 @@ export function createWorkerToolRegistry(
   ctx: WorkerToolRegistryContext,
 ): ToolRegistry {
   const registry = new ToolRegistry({ includeDefaults: false });
+  const register = (tool: AgentTool): void => {
+    registry.register(wrapToolWithOutputSpillover(tool, ctx.workspaceService));
+  };
 
-  registry.register(createWebSearchTool({ access: ctx.webSearchAccess }));
-  registry.register(createWebFetchTool());
+  register(createWebSearchTool({ access: ctx.webSearchAccess }));
+  register(createWebFetchTool());
   if (ctx.historyStore) {
-    registry.register(createHistoryTool(ctx.historyStore));
+    register(createHistoryTool(ctx.historyStore));
   }
-  registry.register(createTimeTool());
-  registry.register(createWorkspaceTool(ctx.workspaceService));
+  register(createTimeTool());
+  register(createWorkspaceTool(ctx.workspaceService));
   if (ctx.homeDir) {
-    registry.register(
+    register(
       createSkillTool({
         homeDir: ctx.homeDir,
         maxReadBytes: ctx.maxReadBytes,
@@ -169,7 +276,7 @@ export function createWorkerToolRegistry(
     );
   }
   if (ctx.resolveMediaProvider) {
-    registry.register(
+    register(
       createMediaTool({
         workspace: ctx.workspaceService,
         maxBytes: ctx.maxUploadBytes,
@@ -177,7 +284,7 @@ export function createWorkerToolRegistry(
       }),
     );
   }
-  registry.register(createWorkerReportTool(ctx.reportSink));
+  register(createWorkerReportTool(ctx.reportSink));
 
   return registry;
 }

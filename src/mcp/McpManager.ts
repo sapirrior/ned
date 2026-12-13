@@ -381,14 +381,27 @@ export class McpManager {
         if (summarized.text) parts.push(summarized.text);
       }
 
+      const structuredJson =
+        response.structuredContent !== undefined
+          ? JSON.stringify(response.structuredContent, null, 2)
+          : undefined;
+
       let rawText = parts.join("\n\n").trim();
-      if (!rawText && response.structuredContent !== undefined) {
-        rawText = JSON.stringify(response.structuredContent, null, 2);
+      if (!rawText && structuredJson !== undefined) {
+        rawText = structuredJson;
       }
 
       let truncated = false;
       if (rawText.length > this.maxOutputChars) {
         rawText = `${rawText.slice(0, this.maxOutputChars)}\n...[truncated]`;
+        truncated = true;
+      }
+
+      const includeStructured =
+        structuredJson !== undefined &&
+        !truncated &&
+        rawText.length + structuredJson.length <= this.maxOutputChars;
+      if (structuredJson !== undefined && !includeStructured) {
         truncated = true;
       }
 
@@ -398,7 +411,9 @@ export class McpManager {
         isError: Boolean(response.isError),
         text: rawText,
         truncated,
-        structuredContent: response.structuredContent,
+        ...(includeStructured
+          ? { structuredContent: response.structuredContent }
+          : {}),
         nonTextItems,
       };
     } finally {

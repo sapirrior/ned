@@ -1,6 +1,7 @@
 export {
   createNedToolRegistry,
   createWorkerToolRegistry,
+  wrapToolWithOutputSpillover,
 } from "./NedToolRegistry.ts";
 export type {
   NedToolContext,

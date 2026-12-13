@@ -32,6 +32,8 @@ export const defaultWorkerMaxSteps = 30;
 export const defaultWorkspaceMaxUploadBytes = 25 * 1024 * 1024;
 export const defaultWorkspaceMaxReadBytes = 256 * 1024;
 export const defaultWorkspaceMaxWriteBytes = 10 * 1024 * 1024;
+export const defaultToolOutputMaxChars = 24_000;
+export const defaultToolOutputPreviewChars = 4_000;
 
 export function resolveHomeDir(override?: string): string {
   const fromOverride = override?.trim();

@@ -17,8 +17,11 @@ import {
   truncateUtf16Safe,
   TurnCoordinator,
   type TurnDispatcher,
+  wrapToolWithOutputSpillover,
 } from "../../src/engine/index.ts";
 import { createHistoryStore } from "../../src/history/index.ts";
+import { WorkspaceService } from "../../src/workspace/index.ts";
+import { z } from "zod";
 
 function createSilentOutput(): TurnOutput {
   return {
@@ -500,5 +503,60 @@ describe("TurnCoordinator", () => {
     } finally {
       reopened.close();
     }
+  });
+
+  test("wrapToolWithOutputSpillover writes oversized tool output to uploads/ and skips webFetch", async () => {
+    const workspace = new WorkspaceService({ homeDir: tempDir });
+    await workspace.ensureInitialized();
+
+    const dummyCtx = {
+      toolCallId: "t1",
+      threadId: "main",
+      workingDirectory: tempDir,
+    };
+
+    const bigTool = wrapToolWithOutputSpillover(
+      {
+        name: "custom_tool",
+        description: "Test tool",
+        inputSchema: z.object({}),
+        execute: async () => ({ ok: true, text: "Z".repeat(500) }),
+      },
+      workspace,
+      100,
+      40,
+    );
+
+    const spilled = (await bigTool.execute({}, dummyCtx)) as Record<
+      string,
+      unknown
+    >;
+    expect(spilled.ok).toBe(true);
+    expect(spilled.truncated).toBe(true);
+    expect(typeof spilled.full_output_path).toBe("string");
+    expect(String(spilled.full_output_path)).toMatch(
+      /^uploads\/tool-result-.*\.txt$/,
+    );
+    expect((spilled.preview as string).length).toBe(40);
+
+    const saved = await workspace.read(String(spilled.full_output_path));
+    expect(saved.content).toContain("Z".repeat(500));
+
+    // webFetch must bypass spillover untouched
+    const webFetchMock = wrapToolWithOutputSpillover(
+      {
+        name: "webFetch",
+        description: "Fetch",
+        inputSchema: z.object({}),
+        execute: async () => ({ content: "W".repeat(500) }),
+      },
+      workspace,
+      100,
+      40,
+    );
+    const untouched = (await webFetchMock.execute({}, dummyCtx)) as {
+      content: string;
+    };
+    expect(untouched.content).toBe("W".repeat(500));
   });
 });

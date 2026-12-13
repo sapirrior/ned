@@ -16,6 +16,8 @@ export {
   defaultSchemaVersion,
   defaultTaskMinimumIntervalMinutes,
   defaultTaskPollIntervalMs,
+  defaultToolOutputMaxChars,
+  defaultToolOutputPreviewChars,
   defaultUserCharLimit,
   defaultWorkerMaxSteps,
   defaultWorkspaceMaxReadBytes,

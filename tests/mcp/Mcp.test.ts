@@ -218,4 +218,35 @@ describe("McpManager", () => {
     expect(result.text.startsWith("01234567890123456789")).toBe(true);
     expect(closedCount).toBe(2);
   });
+
+  test("caps oversized structuredContent within maxOutputChars", async () => {
+    const home = await makeTempHome();
+    await writeFile(
+      resolveMcpConfigPath(home),
+      JSON.stringify({
+        mcpServers: {
+          docs: { url: "https://example.com/mcp" },
+        },
+      }),
+    );
+
+    const manager = new McpManager({
+      homeDir: home,
+      maxOutputChars: 50,
+      connector: async (): Promise<McpConnectedClient> => ({
+        listTools: async () => ({ tools: [] }),
+        callTool: async () => ({
+          content: [{ type: "text", text: "short" }],
+          structuredContent: { payload: "X".repeat(500) },
+          isError: false,
+        }),
+        close: async () => {},
+      }),
+    });
+
+    const result = await manager.callTool("docs", "big_tool");
+    expect(result.truncated).toBe(true);
+    expect(result.text).toBe("short");
+    expect(result.structuredContent).toBeUndefined();
+  });
 });
