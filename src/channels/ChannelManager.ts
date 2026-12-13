@@ -24,6 +24,7 @@ export class ChannelManager {
   private readonly host: ChannelHost;
   private readonly stopTimeoutMs: number;
   private adapters: ChannelAdapter[] = [];
+  private lastActiveChannelId: string | undefined;
 
   constructor(options: ChannelManagerOptions) {
     this.descriptors = options.descriptors;
@@ -77,12 +78,15 @@ export class ChannelManager {
     );
 
     this.adapters = loaded;
-    await Promise.all(loaded.map((adapter) => adapter.start(this.host)));
+    await Promise.all(
+      loaded.map((adapter) => adapter.start(this.createScopedHost(adapter.id))),
+    );
   }
 
   async stop(): Promise<void> {
     const current = this.adapters;
     this.adapters = [];
+    this.lastActiveChannelId = undefined;
     if (current.length === 0) return;
 
     await Promise.all(
@@ -107,11 +111,42 @@ export class ChannelManager {
   }
 
   ownerOutput(): TurnOutput | undefined {
+    if (this.lastActiveChannelId) {
+      const preferred = this.adapters.find(
+        (adapter) => adapter.id === this.lastActiveChannelId,
+      );
+      const output = preferred?.openOwnerOutput();
+      if (output) return output;
+    }
+
     for (const adapter of this.adapters) {
+      if (adapter.id === this.lastActiveChannelId) continue;
       const output = adapter.openOwnerOutput();
       if (output) return output;
     }
     return undefined;
+  }
+
+  private createScopedHost(channelId: string): ChannelHost {
+    return {
+      isIdle: () => this.host.isIdle(),
+      acceptsOwnerInput: () => this.host.acceptsOwnerInput(),
+      submitOwnerMessage: async (message, output) => {
+        const outcome = await this.host.submitOwnerMessage(message, output);
+        if (outcome.action === "started" || outcome.action === "injected") {
+          this.lastActiveChannelId = channelId;
+        }
+        return outcome;
+      },
+      parseCommand: (text, prefix) => this.host.parseCommand(text, prefix),
+      runCommand: async (command, limits) => {
+        const reply = await this.host.runCommand(command, limits);
+        if (reply !== undefined) {
+          this.lastActiveChannelId = channelId;
+        }
+        return reply;
+      },
+    };
   }
 
   setPresenceState(busy: boolean): void {
