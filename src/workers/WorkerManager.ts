@@ -751,10 +751,13 @@ export class WorkerManager implements WorkerControl {
         finalStatus = "interrupted";
       } else if (runRef.stopRequested) {
         finalStatus = "stopped";
-      } else if (hadFatalError || finishReason === "error") {
-        finalStatus = "failed";
       } else if (finishReason === "interrupted") {
         finalStatus = "interrupted";
+      } else if (hadFatalError || finishReason !== "completed") {
+        finalStatus = "failed";
+        if (!fatalErrorMessage && finishReason !== "error") {
+          fatalErrorMessage = `Worker stopped before completion: ${finishReason}`;
+        }
       } else {
         finalStatus = "completed";
       }

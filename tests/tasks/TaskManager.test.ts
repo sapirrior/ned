@@ -420,4 +420,53 @@ describe("TaskManager", () => {
 
     manager.stop();
   });
+
+  test("does not delete one-shot task or clear last_error on maxSteps, lengthExceeded, or contentFilter", async () => {
+    const now = Date.now();
+    const store = await createTaskStore({ homeDir: tempDir });
+    const oneShot = await store.create(
+      {
+        time_utc: new Date(now + 1000).toISOString(),
+        once: true,
+        prompt: "One-shot limited",
+      },
+      now,
+    );
+    const recurring = await store.create(
+      {
+        time_utc: new Date(now + 2000).toISOString(),
+        once: false,
+        prompt: "Recurring limited",
+      },
+      now,
+    );
+
+    const engine = new FakeTaskEngine();
+    const coordinator = new TurnCoordinator({ engine });
+    const manager = new TaskManager({
+      store,
+      coordinator,
+      getOutput: () => createSilentOutput(),
+      minimumIntervalMinutes: 30,
+    });
+
+    manager.start();
+
+    // One-shot hitting maxSteps must be paused with last_error, not deleted
+    engine.nextFinishReason = "maxSteps";
+    expect(await manager.tick(now + 5000)).toBe(true);
+    const savedOneShot = store.list().find((t) => t.id === oneShot.task.id);
+    expect(savedOneShot).toBeDefined();
+    expect(savedOneShot!.enabled).toBe(false);
+    expect(savedOneShot!.last_error).toContain("maxSteps");
+
+    // Recurring hitting lengthExceeded advances schedule but records last_error
+    engine.nextFinishReason = "lengthExceeded";
+    expect(await manager.tick(now + 5000)).toBe(true);
+    const savedRecurring = store.list().find((t) => t.id === recurring.task.id);
+    expect(savedRecurring).toBeDefined();
+    expect(savedRecurring!.last_error).toContain("lengthExceeded");
+
+    manager.stop();
+  });
 });

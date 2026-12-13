@@ -499,4 +499,88 @@ describe("WorkerManager & createWorkerToolRegistry", () => {
     releaseGetThread();
     expect(await manager.stopAll("Shutdown", 0)).toBe(true);
   });
+
+  test("marks worker failed rather than completed when model turn ends with maxSteps", async () => {
+    server = Bun.serve({
+      port: 0,
+      async fetch() {
+        const id = "chatcmpl-steps";
+        const created = Math.floor(Date.now() / 1000);
+        const chunks = [
+          {
+            id,
+            object: "chat.completion.chunk",
+            created,
+            model: "local-test",
+            choices: [
+              {
+                index: 0,
+                delta: {
+                  role: "assistant",
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: "call_1",
+                      type: "function",
+                      function: { name: "time", arguments: "{}" },
+                    },
+                  ],
+                },
+                finish_reason: null,
+              },
+            ],
+          },
+          {
+            id,
+            object: "chat.completion.chunk",
+            created,
+            model: "local-test",
+            choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }],
+          },
+        ];
+        return new Response(
+          `${chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join("")}data: [DONE]\n\n`,
+          { headers: { "content-type": "text/event-stream" } },
+        );
+      },
+    });
+
+    const store = await createWorkerStore({ homeDir: tempDir });
+    const workspace = new WorkspaceService({ homeDir: tempDir });
+    await workspace.ensureInitialized();
+
+    const manager = new WorkerManager({
+      homeDir: tempDir,
+      store,
+      resolveProvider: () => ({
+        modelId: "compatible/local-test",
+        apiKey: "sk-test",
+        baseUrl: `http://127.0.0.1:${server!.port}/v1`,
+        reasoning: "low",
+      }),
+      createWorkerTools: (sink: WorkerReportSink) =>
+        createWorkerToolRegistry({
+          homeDir: tempDir,
+          workspaceService: workspace,
+          reportSink: sink,
+        }),
+    });
+
+    const worker = await manager.spawn({
+      title: "Step-limited Worker",
+      prompt: "Check time repeatedly",
+      maxSteps: 1,
+    });
+    const deadline = Date.now() + 5000;
+    while (
+      store.get(worker.id)?.status === "running" &&
+      Date.now() < deadline
+    ) {
+      await Bun.sleep(15);
+    }
+
+    const record = store.get(worker.id);
+    expect(record?.status).toBe("failed");
+    expect(record?.last_error).toContain("maxSteps");
+  });
 });

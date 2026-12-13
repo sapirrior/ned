@@ -21,8 +21,7 @@ export interface TaskManagerOptions {
   readonly minimumIntervalMinutes?: number;
 }
 
-const terminalTaskReasons = new Set<TurnFinishReason>([
-  "completed",
+const incompleteLimitReasons = new Set<TurnFinishReason>([
   "maxSteps",
   "lengthExceeded",
   "contentFilter",
@@ -183,13 +182,33 @@ export class TaskManager {
         "task",
       );
 
-      if (terminalTaskReasons.has(result.finishReason)) {
+      if (result.finishReason === "completed") {
         this.retryNotBefore.delete(task.id);
         await this.recordCompletedOccurrence(task, Date.now());
         logger.info(`Scheduled task finished (${result.finishReason})`, {
           subsystem: "tasks",
           taskId: task.id,
         });
+      } else if (incompleteLimitReasons.has(result.finishReason)) {
+        this.retryNotBefore.delete(task.id);
+        const reasonMsg = `Task stopped before completion (${result.finishReason}).`;
+        if (task.once && !task.cron) {
+          await this.store
+            .update({
+              id: task.id,
+              enabled: false,
+              last_run_utc: new Date().toISOString(),
+              last_error: reasonMsg,
+            })
+            .catch(() => {});
+        } else {
+          await this.recordCompletedOccurrence(task, Date.now());
+          await this.recordTaskError(task.id, reasonMsg);
+        }
+        logger.warn(
+          `Scheduled task ended incomplete (${result.finishReason})`,
+          { subsystem: "tasks", taskId: task.id },
+        );
       } else {
         await this.recordTaskError(
           task.id,
