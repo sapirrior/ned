@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -331,5 +332,103 @@ describe("TrustGate, Automod & McpTool", () => {
     expect(res.needs_confirmation).toBe(false);
     expect(res.error).toMatch(/Automod timed out/i);
     expect(getCallCount()).toBe(0);
+  });
+
+  test("concurrent run_mcp calls cannot double-consume the same pending approval or short confirmation", async () => {
+    for (const sourceMode of ["pending:0", "message:0"] as const) {
+      const home = await makeTempHome();
+      const { manager, getCallCount } = await createTestMcpManager(home);
+      const approvalStore = new ApprovalStore(home);
+
+      const argsJson = JSON.stringify({ title: "Bug" });
+      await approvalStore.savePending({
+        scope: "main",
+        serverId: "github",
+        toolName: "create_issue",
+        argumentsJson: argsJson,
+        argumentsHash: createHash("sha256")
+          .update(argsJson, "utf8")
+          .digest("hex"),
+        toolDescription: "Create a new GitHub issue",
+        proposalText: "Create issue Bug?",
+      });
+
+      // Barrier ensures both calls read activePending before either reaches claimApproval
+      let entered = 0;
+      let releaseBarrier!: () => void;
+      const barrier = new Promise<void>((resolve) => {
+        releaseBarrier = resolve;
+      });
+
+      const automod = new Automod({
+        resolveProvider: () => ({
+          modelId: "openai/gpt-4.1-mini",
+          apiKey: "k",
+          baseUrl: "https://api.openai.com/v1",
+        }),
+        judge: async () => {
+          entered++;
+          if (entered === 2) {
+            releaseBarrier();
+          }
+          await barrier;
+          return JSON.stringify({
+            allow: true,
+            source: sourceMode,
+            retire_pending_id: null,
+            reason: "Owner confirmed.",
+          });
+        },
+      });
+
+      const gate = new TrustGate({
+        scope: "main",
+        mcpManager: manager,
+        approvalStore,
+        automod,
+        getSnapshot: () => ({
+          capturedAtUtc: new Date().toISOString(),
+          originSource: "turn",
+          ownerMessages: [
+            {
+              key: "ref:confirm-1",
+              at: new Date(Date.now() + 1000).toISOString(),
+              text: "do it",
+              isCurrentTurn: true,
+            },
+          ],
+        }),
+      });
+
+      const tool = createMcpTool({ mcpManager: manager, trustGate: gate });
+      const [res1, res2] = await Promise.all([
+        tool.execute(
+          {
+            action: "run_mcp",
+            server_id: "github",
+            tool_name: "create_issue",
+            arguments: { title: "Bug" },
+          },
+          testToolContext("c-race-1"),
+        ),
+        tool.execute(
+          {
+            action: "run_mcp",
+            server_id: "github",
+            tool_name: "create_issue",
+            arguments: { title: "Bug" },
+          },
+          testToolContext("c-race-2"),
+        ),
+      ]);
+
+      expect(getCallCount()).toBe(1);
+      const winners = [res1, res2].filter((r) => r.ok);
+      const losers = [res1, res2].filter((r) => !r.ok);
+      expect(winners).toHaveLength(1);
+      expect(losers).toHaveLength(1);
+      expect(losers[0]!.needs_confirmation).toBe(false);
+      expect(losers[0]!.guidance).toContain("Do not retry automatically");
+    }
   });
 });

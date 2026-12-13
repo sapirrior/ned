@@ -38,6 +38,7 @@ export type TrustGateDecision =
       readonly allowed: false;
       readonly needsConfirmation: boolean;
       readonly unconfigured?: boolean;
+      readonly alreadyClaimed?: boolean;
       readonly approvalId?: string;
       readonly reason: string;
     };
@@ -311,11 +312,27 @@ export class TrustGate {
       }
 
       this.assertUnchanged(rawArgs, argsJson, input.signal);
-      await this.approvalStore.consume(
-        this.scope,
-        pendingRecord.id,
-        confirmer.key,
-      );
+      const claim = await this.approvalStore.claimApproval({
+        scope: this.scope,
+        approvalId: pendingRecord.id,
+        serverId: input.serverId,
+        toolName: input.toolName,
+        argumentsHash: argsHash,
+        confirmerKey: confirmer.key,
+      });
+      if (!claim.claimed) {
+        logger.warn(
+          `Denied MCP tool "${input.toolName}" on "${input.serverId}" (scope=${this.scope}): claim failed (${claim.reason})`,
+          { subsystem: "automod" },
+        );
+        return {
+          allowed: false,
+          needsConfirmation: false,
+          alreadyClaimed: true,
+          reason:
+            "Pending approval or owner confirmation was already claimed, expired, or mismatched.",
+        };
+      }
       logger.info(
         `Allowed MCP tool "${input.toolName}" on "${input.serverId}" (source=${chosenSource}, scope=${this.scope})`,
         { subsystem: "automod" },
@@ -342,11 +359,34 @@ export class TrustGate {
       this.assertUnchanged(rawArgs, argsJson, input.signal);
 
       if (exactMatchingPending || isShortConfirmationText(entry.text)) {
-        await this.approvalStore.consume(
-          this.scope,
-          exactMatchingPending?.id,
-          entry.key,
-        );
+        const claim = await this.approvalStore.claimApproval({
+          scope: this.scope,
+          approvalId: exactMatchingPending?.id,
+          serverId: input.serverId,
+          toolName: input.toolName,
+          argumentsHash: argsHash,
+          confirmerKey: entry.key,
+        });
+        if (!claim.claimed) {
+          logger.warn(
+            `Denied MCP tool "${input.toolName}" on "${input.serverId}" (scope=${this.scope}): claim failed (${claim.reason})`,
+            { subsystem: "automod" },
+          );
+          return {
+            allowed: false,
+            needsConfirmation: false,
+            alreadyClaimed: true,
+            reason:
+              "Pending approval or owner confirmation was already claimed, expired, or mismatched.",
+          };
+        }
+      } else if (await this.approvalStore.isConsumed(entry.key)) {
+        return {
+          allowed: false,
+          needsConfirmation: false,
+          alreadyClaimed: true,
+          reason: "Cited owner message was already consumed.",
+        };
       }
 
       logger.info(

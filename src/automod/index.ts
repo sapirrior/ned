@@ -1,5 +1,8 @@
 export {
   ApprovalStore,
+  type ClaimApprovalFailureReason,
+  type ClaimApprovalInput,
+  type ClaimApprovalResult,
   type ConsumedApprovalRef,
   type PendingApprovalRecord,
   type SavePendingApprovalInput,

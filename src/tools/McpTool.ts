@@ -160,12 +160,17 @@ export function createMcpTool(
                   guidance:
                     "Do not retry yet. Ask the owner explicitly to confirm this exact MCP action and target (e.g., reply 'do it' or 'yes'). If running inside a background worker, call worker_report with action 'ask'.",
                 }
-              : !auth.unconfigured
+              : auth.alreadyClaimed
                 ? {
                     guidance:
-                      "You may retry once if this looks like a transient Automod schema or timeout error, but do not retry many times—report the failure if it persists.",
+                      "This approval or confirmation was already claimed or expired. Do not retry automatically; verify whether the earlier call already succeeded or ask the owner for fresh confirmation if another run is intended.",
                   }
-                : {}),
+                : !auth.unconfigured
+                  ? {
+                      guidance:
+                        "You may retry once if this looks like a transient Automod schema or timeout error, but do not retry many times—report the failure if it persists.",
+                    }
+                  : {}),
           };
         }
 

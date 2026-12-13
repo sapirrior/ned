@@ -162,6 +162,27 @@ export interface SavePendingApprovalInput {
   readonly proposalText: string;
 }
 
+export interface ClaimApprovalInput {
+  readonly scope: string;
+  readonly approvalId?: string;
+  readonly serverId: string;
+  readonly toolName: string;
+  readonly argumentsHash: string;
+  readonly confirmerKey: string;
+}
+
+export type ClaimApprovalFailureReason =
+  | "pending_missing_or_expired"
+  | "pending_mismatch"
+  | "confirmer_already_consumed";
+
+export type ClaimApprovalResult =
+  | { readonly claimed: true }
+  | {
+      readonly claimed: false;
+      readonly reason: ClaimApprovalFailureReason;
+    };
+
 /**
  * Persists pending approval proposals and consumed owner message refs in `<NED_HOME>/approvals.json`,
  * protected by an HMAC-SHA256 signature. Any tamper or integrity failure resets pending approvals.
@@ -366,37 +387,60 @@ export class ApprovalStore {
     });
   }
 
-  async consume(
-    scope: string,
-    approvalId: string | undefined,
-    ownerMessageKey: string | undefined,
-  ): Promise<void> {
+  async claimApproval(input: ClaimApprovalInput): Promise<ClaimApprovalResult> {
     return this.enqueue(async () => {
       const payload = await this.loadVerified();
       const nowUtc = new Date().toISOString();
 
-      const nextPending = approvalId
+      let matchedRecordId: string | undefined;
+      if (input.approvalId !== undefined) {
+        const record = payload.pending.find(
+          (entry) =>
+            entry.scope === input.scope && entry.id === input.approvalId,
+        );
+        if (!record) {
+          return { claimed: false, reason: "pending_missing_or_expired" };
+        }
+        if (
+          record.server_id !== input.serverId ||
+          record.tool_name !== input.toolName ||
+          record.arguments_hash !== input.argumentsHash
+        ) {
+          return { claimed: false, reason: "pending_mismatch" };
+        }
+        matchedRecordId = record.id;
+      }
+
+      const confirmerKey = input.confirmerKey.trim();
+      if (
+        !confirmerKey ||
+        payload.consumed.some((entry) => entry.key === confirmerKey)
+      ) {
+        return { claimed: false, reason: "confirmer_already_consumed" };
+      }
+
+      const nextPending = matchedRecordId
         ? payload.pending.filter(
-            (entry) => !(entry.scope === scope && entry.id === approvalId),
+            (entry) =>
+              !(entry.scope === input.scope && entry.id === matchedRecordId),
           )
         : [...payload.pending];
 
-      const nextConsumed = [...payload.consumed];
-      if (
-        ownerMessageKey &&
-        !nextConsumed.some((entry) => entry.key === ownerMessageKey)
-      ) {
-        nextConsumed.push({
-          key: ownerMessageKey,
+      const nextConsumed = [
+        ...payload.consumed,
+        {
+          key: confirmerKey,
           consumed_at_utc: nowUtc,
-        });
-      }
+        },
+      ];
 
       await this.savePayload({
         ...payload,
         pending: nextPending,
         consumed: nextConsumed,
       });
+
+      return { claimed: true };
     });
   }
 
