@@ -244,4 +244,49 @@ describe("WebSearchAccess & WebSearchTool", () => {
       "**[SearXNG Hit](https://docs.example.com/guide)**",
     );
   });
+
+  test("evicts expired search cache entries and enforces maxEntries and maxBytes LRU limits", async () => {
+    let nowMs = 1_000;
+    const access = createWebSearchAccess({
+      cacheTtlMs: 1_000,
+      cacheMaxEntries: 2,
+      cacheMaxBytes: 1_200,
+      nowFn: () => nowMs,
+      fetchFn: async () =>
+        new Response(
+          JSON.stringify({
+            results: [
+              {
+                title: "Result",
+                url: "https://example.com/item",
+                content: "Snippet",
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      env: { NED_SEARXNG_URL: "https://search.internal.local/" },
+    });
+
+    await access.search({ query: "alpha" });
+    await access.search({ query: "beta" });
+    expect(access.getCacheStats().entries).toBe(2);
+
+    // Touch "alpha" so "beta" becomes least-recently used
+    const alphaHit = await access.search({ query: "alpha" });
+    expect(alphaHit.cached).toBe(true);
+
+    // Inserting "gamma" evicts LRU ("beta") rather than "alpha"
+    await access.search({ query: "gamma" });
+    expect(access.getCacheStats().entries).toBe(2);
+    expect((await access.search({ query: "alpha" })).cached).toBe(true);
+    expect((await access.search({ query: "beta" })).cached).toBe(false);
+
+    // Advance past TTL: expired entries are evicted on next lookup/insert
+    nowMs += 2_000;
+    const afterTtl = await access.search({ query: "delta" });
+    expect(afterTtl.cached).toBe(false);
+    expect(access.getCacheStats().entries).toBe(1);
+    expect(access.getCacheStats().bytes).toBeLessThanOrEqual(1_200);
+  });
 });

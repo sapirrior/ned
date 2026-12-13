@@ -49,6 +49,8 @@ export interface WebSearchAccessOptions {
   readonly fetchFn?: WebSearchFetch;
   readonly env?: Record<string, string | undefined>;
   readonly cacheTtlMs?: number;
+  readonly cacheMaxEntries?: number;
+  readonly cacheMaxBytes?: number;
   readonly requestTimeoutMs?: number;
   readonly maxResponseBytes?: number;
   readonly nowFn?: () => number;
@@ -56,6 +58,8 @@ export interface WebSearchAccessOptions {
 }
 
 const defaultCacheTtlMs = 15 * 60 * 1000;
+const defaultCacheMaxEntries = 256;
+const defaultCacheMaxBytes = 4 * 1024 * 1024;
 const defaultRequestTimeoutMs = 25_000;
 const defaultMaxResponseBytes = 256 * 1024;
 const defaultLimit = 10;
@@ -115,6 +119,7 @@ interface NormalizedProviderContext {
 
 interface CachedSearchEntry {
   readonly timestamp: number;
+  readonly sizeBytes: number;
   readonly output: Omit<WebSearchQueryOutput, "cached" | "durationMs">;
 }
 
@@ -336,17 +341,22 @@ export class WebSearchAccess {
   private readonly fetchFn: WebSearchFetch;
   private readonly env: Record<string, string | undefined>;
   private readonly cacheTtlMs: number;
+  private readonly cacheMaxEntries: number;
+  private readonly cacheMaxBytes: number;
   private readonly requestTimeoutMs: number;
   private readonly maxResponseBytes: number;
   private readonly nowFn: () => number;
   private readonly randomFn: () => number;
   private readonly cooldowns = new Map<WebSearchProviderId, number>();
   private readonly cache = new Map<string, CachedSearchEntry>();
+  private cacheBytes = 0;
 
   constructor(options: WebSearchAccessOptions = {}) {
     this.fetchFn = options.fetchFn ?? fetch;
     this.env = options.env ?? process.env;
     this.cacheTtlMs = options.cacheTtlMs ?? defaultCacheTtlMs;
+    this.cacheMaxEntries = options.cacheMaxEntries ?? defaultCacheMaxEntries;
+    this.cacheMaxBytes = options.cacheMaxBytes ?? defaultCacheMaxBytes;
     this.requestTimeoutMs = options.requestTimeoutMs ?? defaultRequestTimeoutMs;
     this.maxResponseBytes = options.maxResponseBytes ?? defaultMaxResponseBytes;
     this.nowFn = options.nowFn ?? (() => Date.now());
@@ -460,6 +470,64 @@ export class WebSearchAccess {
     return [...keylessProviderIds];
   }
 
+  getCacheStats(): { readonly entries: number; readonly bytes: number } {
+    return {
+      entries: this.cache.size,
+      bytes: this.cacheBytes,
+    };
+  }
+
+  private deleteCacheEntry(key: string): void {
+    const existing = this.cache.get(key);
+    if (!existing) return;
+    this.cache.delete(key);
+    this.cacheBytes = Math.max(0, this.cacheBytes - existing.sizeBytes);
+  }
+
+  private pruneExpiredCache(nowMs: number): void {
+    for (const [key, entry] of this.cache) {
+      if (nowMs - entry.timestamp >= this.cacheTtlMs) {
+        this.deleteCacheEntry(key);
+      }
+    }
+  }
+
+  private setCacheEntry(
+    key: string,
+    output: Omit<WebSearchQueryOutput, "cached" | "durationMs">,
+    nowMs: number,
+  ): void {
+    this.pruneExpiredCache(nowMs);
+    this.deleteCacheEntry(key);
+
+    if (this.cacheMaxEntries <= 0 || this.cacheMaxBytes <= 0) {
+      return;
+    }
+
+    const sizeBytes =
+      Buffer.byteLength(key, "utf8") +
+      Buffer.byteLength(JSON.stringify(output), "utf8");
+    if (sizeBytes > this.cacheMaxBytes) {
+      return;
+    }
+
+    while (
+      this.cache.size >= this.cacheMaxEntries ||
+      this.cacheBytes + sizeBytes > this.cacheMaxBytes
+    ) {
+      const oldestKey = this.cache.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.deleteCacheEntry(oldestKey);
+    }
+
+    this.cache.set(key, {
+      timestamp: nowMs,
+      sizeBytes,
+      output,
+    });
+    this.cacheBytes += sizeBytes;
+  }
+
   private getCacheKey(input: NormalizedProviderContext): string {
     return JSON.stringify({
       q: input.query.toLowerCase(),
@@ -508,12 +576,18 @@ export class WebSearchAccess {
 
     const cacheKey = this.getCacheKey(ctx);
     const cached = this.cache.get(cacheKey);
-    if (cached && startMs - cached.timestamp < this.cacheTtlMs) {
-      return {
-        ...cached.output,
-        cached: true,
-        durationMs: Math.max(0, this.nowFn() - startMs),
-      };
+    if (cached) {
+      if (startMs - cached.timestamp < this.cacheTtlMs) {
+        // Refresh LRU recency without resetting the entry's TTL timestamp
+        this.cache.delete(cacheKey);
+        this.cache.set(cacheKey, cached);
+        return {
+          ...cached.output,
+          cached: true,
+          durationMs: Math.max(0, this.nowFn() - startMs),
+        };
+      }
+      this.deleteCacheEntry(cacheKey);
     }
 
     const candidates = this.buildCandidateOrder(startMs);
@@ -559,10 +633,7 @@ export class WebSearchAccess {
             hasNextPage,
           };
 
-        this.cache.set(cacheKey, {
-          timestamp: this.nowFn(),
-          output: outputBase,
-        });
+        this.setCacheEntry(cacheKey, outputBase, this.nowFn());
 
         return {
           ...outputBase,
