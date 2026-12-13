@@ -47,6 +47,7 @@ export const nedSettingsSchema = z
       .min(1, "media_model must not be empty")
       .default(defaultMediaModel),
     automod_model: z.string().trim().min(1, "automod_model must not be empty"),
+    browser_use: z.boolean().default(false),
     effort: z.enum(reasoningTuple),
     channels: z.record(z.string(), z.unknown()),
     memory_char_limit: z.number().int().positive().max(100_000),
@@ -91,6 +92,7 @@ export function createDefaultSettings(): NedSettings {
     model: defaultModel,
     media_model: defaultMediaModel,
     automod_model: defaultAutomodModel,
+    browser_use: false,
     effort: defaultEffort,
     channels: {},
     memory_char_limit: defaultMemoryCharLimit,

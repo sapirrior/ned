@@ -48,6 +48,7 @@ export interface NedToolContext {
   readonly taskStore?: TaskStore;
   readonly workerControl?: WorkerControl;
   readonly mcpManager?: McpManager;
+  readonly browserEnabled?: boolean;
   readonly browserManager?: BrowserManager;
   readonly trustGate?: TrustGate;
   readonly webSearchAccess?: WebSearchAccess;
@@ -103,7 +104,7 @@ const coreToolProviders: readonly NedToolProvider[] = [
         ]
       : [],
   (ctx) =>
-    ctx.browserManager && ctx.trustGate
+    ctx.browserEnabled && ctx.browserManager && ctx.trustGate
       ? [
           createBrowserTool({
             browserManager: ctx.browserManager,
@@ -154,6 +155,8 @@ const spilloverExcludedToolNames = new Set(["webFetch"]);
 const preservedSpilloverFields = [
   "ok",
   "action",
+  "current_url",
+  "current_title",
   "is_error",
   "server_id",
   "tool_name",

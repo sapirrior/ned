@@ -11,6 +11,11 @@ import {
   type TrustGateSnapshot,
 } from "../../src/automod/index.ts";
 import { McpManager } from "../../src/mcp/index.ts";
+import {
+  createNedToolRegistry,
+  wrapToolWithOutputSpillover,
+} from "../../src/engine/index.ts";
+import { createDefaultSettings } from "../../src/settings/index.ts";
 import { createBrowserTool } from "../../src/tools/index.ts";
 import {
   BrowserManager,
@@ -97,6 +102,21 @@ describe("BrowserTool & Browser Automod TrustGate", () => {
               text: "URL: https://docs.example.com/\nTitle: Docs\nViewport: 0..900 / 3200 px\n\n# Visible Heading",
             };
           }
+          if (params.name === "browser_wait_for_text") {
+            return {
+              text: `Found text: ${String(params.arguments?.text ?? "")}`,
+            };
+          }
+          if (params.name === "browser_screenshot") {
+            expect(params.arguments).not.toHaveProperty("filename");
+            return {
+              text: "",
+              image: {
+                data: Buffer.from("fake-png-bytes").toString("base64"),
+                mimeType: "image/png",
+              },
+            };
+          }
           return { text: "filled search" };
         },
         close: async () => {},
@@ -155,6 +175,7 @@ describe("BrowserTool & Browser Automod TrustGate", () => {
       trustGate,
       workspaceService,
     });
+    const wrappedTool = wrapToolWithOutputSpillover(tool, workspaceService);
 
     const nav = await tool.execute(
       { action: "navigate", url: "https://docs.example.com/" },
@@ -174,13 +195,37 @@ describe("BrowserTool & Browser Automod TrustGate", () => {
       dummyContext,
     );
     expect(fullMd.ok).toBe(true);
-    expect(fullMd.truncated).toBe(true);
-    expect(fullMd.workspace_path).toMatch(/^uploads\/browser-.*\.txt$/);
+    expect(fullMd.output?.length).toBe(17_500);
+
+    const spilled = (await wrappedTool.execute(
+      { action: "markdown", full_page: true },
+      dummyContext,
+    )) as unknown as Record<string, unknown>;
+    // Test with 12_000-char limit so serialized 17_500-char output triggers registry spillover
+    const tightWrappedTool = wrapToolWithOutputSpillover(
+      tool,
+      workspaceService,
+      12_000,
+      1_000,
+    );
+    expect(spilled.ok).toBe(true);
+    const tightSpilled = (await tightWrappedTool.execute(
+      { action: "markdown", full_page: true },
+      dummyContext,
+    )) as unknown as Record<string, unknown>;
+    expect(tightSpilled.ok).toBe(true);
+    expect(tightSpilled.action).toBe("markdown");
+    expect(tightSpilled.current_url).toBe("https://docs.example.com/");
+    expect(tightSpilled.current_title).toBe("Docs");
+    expect(tightSpilled.truncated).toBe(true);
+    expect(String(tightSpilled.full_output_path)).toMatch(
+      /^uploads\/tool-result-.*\.txt$/,
+    );
     const savedContent = await readFile(
-      join(homeDir, "workspace", fullMd.workspace_path!),
+      join(homeDir, "workspace", String(tightSpilled.full_output_path)),
       "utf8",
     );
-    expect(savedContent.length).toBe(17_500);
+    expect(savedContent).toContain("A".repeat(100));
 
     const searchFill = await tool.execute(
       { action: "fill", ref: "@e1", value: "bun test" },
@@ -202,10 +247,56 @@ describe("BrowserTool & Browser Automod TrustGate", () => {
     expect(loginNav.ok).toBe(false);
     expect(loginNav.error).toMatch(/prohibited/i);
 
+    const shot = await tool.execute(
+      {
+        action: "screenshot",
+        full_page: true,
+        wait_text: "Results",
+        settle_ms: 0,
+      },
+      dummyContext,
+    );
+    expect(shot.error).toBeUndefined();
+    expect(shot.ok).toBe(true);
+    expect(shot.mime_type).toBe("image/png");
+    expect(shot.workspace_path).toMatch(
+      /^uploads\/browser-tool-screenshot-.*\.png$/,
+    );
+    const shotBytes = await readFile(
+      join(homeDir, "workspace", shot.workspace_path!),
+      "utf8",
+    );
+    expect(shotBytes).toBe("fake-png-bytes");
+
     const term = await tool.execute(
       { action: "terminate_session" },
       dummyContext,
     );
     expect(term.ok).toBe(true);
+
+    expect(createDefaultSettings().browser_use).toBe(false);
+    const disabledRegistry = createNedToolRegistry({
+      homeDir,
+      memoryLimit: 2200,
+      userLimit: 1400,
+      browserEnabled: false,
+      browserManager,
+      trustGate,
+      workspaceService,
+      getActiveOutput: () => undefined,
+    });
+    expect(disabledRegistry.has("browser")).toBe(false);
+
+    const enabledRegistry = createNedToolRegistry({
+      homeDir,
+      memoryLimit: 2200,
+      userLimit: 1400,
+      browserEnabled: true,
+      browserManager,
+      trustGate,
+      workspaceService,
+      getActiveOutput: () => undefined,
+    });
+    expect(enabledRegistry.has("browser")).toBe(true);
   });
 });

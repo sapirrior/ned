@@ -322,6 +322,7 @@ export class NedEngine implements TurnDispatcher {
         taskStore: options.taskStore,
         workerControl: options.workerControl,
         mcpManager: this.mcpManager,
+        browserEnabled: persisted?.browser_use ?? false,
         browserManager: this.browserManager,
         trustGate: this.trustGate,
         webSearchAccess: options.webSearchAccess,
