@@ -243,3 +243,47 @@ If you want to use your own search API key or self-hosted SearXNG instance, set 
 | `NED_WEBSEARCH_PROVIDER` | Routing override | Optional (`auto` by default, or pin one: `searxng`, `brave`, `serper`, `tavily`, `exa`, `firecrawl`, `parallel`, `tinyfish`) |
 
 In `auto` mode, explicitly configured/keyed providers are always tried first (`searxng` -> `brave` -> `serper` -> `tavily` -> `exa` -> `firecrawl` -> `parallel` -> `tinyfish`), falling back automatically to the keyless pool if needed.
+
+---
+
+## 8. MCP Servers (`mcp_config.json`)
+
+To connect Ned to external remote MCP servers, create `<NED_HOME>/mcp_config.json`. Both `url` and `headers` support `$VAR`, `${VAR}` environment variable expansion (and `$$` for a literal `$`) so secrets stay out of config files.
+
+### Example `mcp_config.json`
+
+```json
+{
+  "mcpServers": {
+    "github": {
+      "type": "streamable-http",
+      "url": "https://api.githubcopilot.com/mcp/",
+      "description": "GitHub repositories, issues, and pull requests",
+      "headers": {
+        "Authorization": "Bearer ${GITHUB_MCP_TOKEN}"
+      },
+      "enabled": true,
+      "timeout_ms": 30000
+    },
+    "docs_http": {
+      "type": "http",
+      "url": "https://example.com/mcp",
+      "description": "Disabled example server",
+      "enabled": false
+    }
+  }
+}
+```
+
+### Schema Reference
+
+Top-level object (strict): `{ "mcpServers": { "<serverId>": { ... } } }`.
+
+| Field | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `type` | `"streamable-http"` \| `"http"` | `"streamable-http"` | Transport type |
+| `url` | `string` (required) | — | Non-empty MCP endpoint URL (supports `$VAR` / `${VAR}`) |
+| `description` | `string` (max 500) | `""` | Short description shown when Ned lists MCP servers |
+| `headers` | `Record<string, string>` | `{}` | Optional HTTP headers (supports `$VAR` / `${VAR}` for tokens) |
+| `enabled` | `boolean` | `true` | Set to `false` to keep a server configured without loading it |
+| `timeout_ms` | `integer` (`500`–`300000`) | — | Optional per-request timeout in milliseconds |
