@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { parseCommandText, runCommand } from "../../src/commands/index.ts";
 import type { TurnOutput } from "../../src/contracts/index.ts";
 import {
+  createNedEngine,
   type NedContextInfo,
   type NedEngineStatus,
   type NedSystemInfo,
@@ -450,5 +451,54 @@ describe("TurnCoordinator", () => {
     expect(rows[1]!.source).toBe("tool_context");
     expect(rows[1]!.message_ref).toBe("m2");
     store.close();
+  });
+
+  test("resetChat excludes pre-clear history from getTrustGateSnapshot while preserving history search", async () => {
+    const engine = await createNedEngine({ homeDir: tempDir });
+    try {
+      engine.historyDb!.appendEntries([
+        {
+          role: "user",
+          content: "Please send the deployment email now.",
+          messageRef: "pre-clear-1",
+          source: "turn",
+        },
+        {
+          role: "assistant",
+          content: "Ready when you confirm.",
+          messageRef: "pre-clear-2",
+        },
+      ]);
+
+      expect(
+        engine.getTrustGateSnapshot().ownerMessages.map((m) => m.key),
+      ).toEqual(["ref:pre-clear-1"]);
+
+      await engine.resetChat();
+
+      expect(engine.getTrustGateSnapshot().ownerMessages).toEqual([]);
+      expect(engine.historyDb!.search("deployment")).toHaveLength(1);
+    } finally {
+      engine.close();
+    }
+
+    // Boundary persists across restart and allows only post-clear messages
+    const reopened = await createNedEngine({ homeDir: tempDir });
+    try {
+      expect(reopened.getTrustGateSnapshot().ownerMessages).toEqual([]);
+      reopened.historyDb!.appendEntries([
+        {
+          role: "user",
+          content: "Check status only.",
+          messageRef: "post-clear-1",
+          source: "turn",
+        },
+      ]);
+      expect(
+        reopened.getTrustGateSnapshot().ownerMessages.map((m) => m.key),
+      ).toEqual(["ref:post-clear-1"]);
+    } finally {
+      reopened.close();
+    }
   });
 });

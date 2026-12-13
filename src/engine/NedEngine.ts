@@ -532,7 +532,10 @@ export class NedEngine implements TurnDispatcher {
     const ownerMessages: TrustMessageEntry[] = [];
     let lastAssistantText: string | undefined;
 
-    const rows = this.history?.readRange({ limit: 80 }) ?? [];
+    const authMinId = this.history?.getAuthResetMinId() ?? 0;
+    const rows = (this.history?.readRange({ limit: 80 }) ?? []).filter(
+      (row) => row.id > authMinId,
+    );
     for (const row of rows) {
       if (row.role === "assistant" && row.content.trim()) {
         lastAssistantText = row.content;
@@ -612,6 +615,7 @@ export class NedEngine implements TurnDispatcher {
     }
     await this.threads.deleteThread(mainThreadId);
     await this.approvalStore.clearScope(mainThreadId);
+    this.history?.markAuthResetBoundary();
     await this.threads.createThread({
       id: mainThreadId,
       workingDirectory: this.homeDir,

@@ -98,6 +98,46 @@ export class HistoryStore {
         INSERT INTO messages_fts(rowid, content) VALUES (new.id, new.content);
       END;
     `);
+
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS history_meta (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
+    `);
+  }
+
+  getAuthResetMinId(): number {
+    const row = this.db
+      .query<{ value: string }, []>(
+        "SELECT value FROM history_meta WHERE key = 'auth_reset_min_id';",
+      )
+      .get();
+    if (!row) return 0;
+    const parsed = Number.parseInt(row.value, 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  }
+
+  markAuthResetBoundary(): number {
+    const tx = this.db.transaction(() => {
+      const row = this.db
+        .query<{ max_id: number }, []>(
+          "SELECT COALESCE(MAX(id), 0) AS max_id FROM messages;",
+        )
+        .get();
+      const maxId = row?.max_id ?? 0;
+      this.db
+        .query<unknown, [string]>(
+          `
+          INSERT INTO history_meta (key, value)
+          VALUES ('auth_reset_min_id', ?)
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+        `,
+        )
+        .run(String(maxId));
+      return maxId;
+    });
+    return tx();
   }
 
   appendMessage(
