@@ -25,6 +25,7 @@ export interface FindModelContextOptions {
   readonly catalogUrl?: string;
   readonly nowMs?: number;
   readonly fetchFn?: typeof fetch;
+  readonly abortSignal?: AbortSignal;
 }
 
 function isValidCatalogFile(value: unknown): value is ModelCatalogFile {
@@ -146,12 +147,20 @@ async function loadOrRefreshCatalog(
     return cached;
   }
 
+  if (options.abortSignal?.aborted) {
+    return cached;
+  }
+
   const fetchImpl = options.fetchFn ?? fetch;
   const url = options.catalogUrl ?? modelsDevApiUrl;
+  const timeoutSignal = AbortSignal.timeout(fetchTimeoutMs);
+  const signal = options.abortSignal
+    ? AbortSignal.any([timeoutSignal, options.abortSignal])
+    : timeoutSignal;
 
   try {
     const response = await fetchImpl(url, {
-      signal: AbortSignal.timeout(fetchTimeoutMs),
+      signal,
     });
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}`);

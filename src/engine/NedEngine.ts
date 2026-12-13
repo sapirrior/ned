@@ -248,6 +248,7 @@ export class NedEngine implements TurnDispatcher {
   private activeTurnStartedAtUtc: string | undefined;
   private activeLatestAssistantText: string | undefined;
   private activeAbortReason: string | null = null;
+  private activeTurnAbortController: AbortController | null = null;
 
   constructor(options: NedEngineOptions = {}) {
     this.homeDir = options.homeDir ?? resolveHomeDir();
@@ -631,6 +632,7 @@ export class NedEngine implements TurnDispatcher {
   private async maybeAutoCompact(
     userPrompt: string,
     resolved: ResolvedProvider,
+    abortSignal: AbortSignal,
   ): Promise<void> {
     const outcome = await maybeCompactThread({
       homeDir: this.homeDir,
@@ -644,8 +646,9 @@ export class NedEngine implements TurnDispatcher {
       baseUrl: resolved.baseUrl,
       reasoning: this.currentEffort,
       userPrompt,
+      abortSignal,
     });
-    if (outcome.compacted && outcome.seedMessages) {
+    if (!abortSignal.aborted && outcome.compacted && outcome.seedMessages) {
       this.engine = this.createAgentEngine(outcome.seedMessages, 1);
       this.lastStepTokens = undefined;
     }
@@ -791,6 +794,7 @@ export class NedEngine implements TurnDispatcher {
     if (this.running) {
       this.activeAbortReason = reason ?? "Turn aborted.";
     }
+    this.activeTurnAbortController?.abort(reason);
     this.engine.abort(reason);
   }
 
@@ -829,8 +833,10 @@ export class NedEngine implements TurnDispatcher {
       compatibleBaseUrl: this.settings?.getSettings().compatible_base_url,
     });
 
+    const turnAbortController = new AbortController();
     this.running = true;
     this.activeAbortReason = null;
+    this.activeTurnAbortController = turnAbortController;
     this.activeOutput = options.output;
     this.activePostToolDrainer = options.onDrainPostToolContext;
     this.pendingInjectedHistoryItems = [];
@@ -887,7 +893,24 @@ export class NedEngine implements TurnDispatcher {
       };
 
       try {
-        await this.maybeAutoCompact(userPrompt, resolved);
+        await this.maybeAutoCompact(
+          userPrompt,
+          resolved,
+          turnAbortController.signal,
+        );
+
+        if (turnAbortController.signal.aborted) {
+          finishReason = "interrupted";
+          logger.info(
+            `Turn aborted before engine loop: ${this.activeAbortReason ?? "Turn aborted."}`,
+            { subsystem: "engine" },
+          );
+          return {
+            finishReason,
+            usage: undefined,
+            savedToHistory: false,
+          };
+        }
 
         for await (const event of this.engine.runTurn({
           userPrompt,
@@ -1018,6 +1041,7 @@ export class NedEngine implements TurnDispatcher {
         this.activeLatestAssistantText = undefined;
         this.activeTurnPromise = undefined;
         this.activeAbortReason = null;
+        this.activeTurnAbortController = null;
         this.running = false;
       }
     })();

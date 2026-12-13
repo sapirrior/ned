@@ -336,6 +336,7 @@ export interface MaybeCompactThreadOptions {
   readonly reasoning: AgentReasoningLevel;
   readonly userPrompt: string;
   readonly thresholdRatio?: number;
+  readonly abortSignal?: AbortSignal;
 }
 
 export interface CompactThreadOutcome {
@@ -357,7 +358,7 @@ export function estimateMessagesTokens(
 export async function maybeCompactThread(
   options: MaybeCompactThreadOptions,
 ): Promise<CompactThreadOutcome> {
-  if (options.messages.length === 0) {
+  if (options.messages.length === 0 || options.abortSignal?.aborted) {
     return { compacted: false };
   }
 
@@ -366,8 +367,12 @@ export async function maybeCompactThread(
       options.contextModel ?? options.model,
       {
         homeDir: options.homeDir,
+        abortSignal: options.abortSignal,
       },
     );
+    if (options.abortSignal?.aborted) {
+      return { compacted: false };
+    }
     const contextLimit = resolvedLimit ?? defaultFallbackContextTokens;
 
     const estimatedTokens =
@@ -391,9 +396,10 @@ export async function maybeCompactThread(
       apiKey: options.apiKey,
       baseUrl: options.baseUrl,
       messages: options.messages,
+      abortSignal: options.abortSignal,
     });
 
-    if (!result.ok || !result.summary) {
+    if (options.abortSignal?.aborted || !result.ok || !result.summary) {
       logger.warn(
         `Auto-compaction skipped for "${options.threadId}": ${result.error ?? "empty summary"}`,
         { subsystem: "engine" },
@@ -413,6 +419,10 @@ export async function maybeCompactThread(
           "Understood. I have the compacted conversation context and am ready to continue.",
       },
     ];
+
+    if (options.abortSignal?.aborted) {
+      return { compacted: false };
+    }
 
     await options.threadStore.deleteThread(options.threadId);
     await options.threadStore.createThread({
