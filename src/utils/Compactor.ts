@@ -4,6 +4,9 @@ import {
   type FileThreadStore,
   generateText,
   type ModelMessage,
+  type NewTranscriptEntry,
+  type ThreadMetadata,
+  type TranscriptEntry,
 } from "@amaranthic/hernex";
 import { defaultFallbackContextTokens } from "../constants/index.ts";
 import { buildCompactorPrompt } from "../prompts/index.ts";
@@ -355,6 +358,74 @@ export function estimateMessagesTokens(
   return Math.ceil(totalChars / 4);
 }
 
+async function writeCompactedSeedTranscript(
+  threadStore: FileThreadStore,
+  threadId: string,
+  homeDir: string,
+  model: string,
+  reasoning: AgentReasoningLevel,
+  seedUserPrompt: string,
+  seedMessages: readonly ModelMessage[],
+): Promise<void> {
+  await threadStore.createThread({
+    id: threadId,
+    workingDirectory: homeDir,
+    model,
+    reasoning,
+  });
+
+  const baseTimestamp = Date.now();
+  await threadStore.appendTranscript(threadId, {
+    version: CURRENT_TRANSCRIPT_VERSION,
+    type: "turnStarted",
+    turnIndex: 0,
+    userPrompt: seedUserPrompt,
+    timestamp: baseTimestamp,
+  });
+  for (let i = 0; i < seedMessages.length; i++) {
+    await threadStore.appendTranscript(threadId, {
+      version: CURRENT_TRANSCRIPT_VERSION,
+      type: "modelMessage",
+      turnIndex: 0,
+      message: seedMessages[i]!,
+      timestamp: baseTimestamp + 1 + i,
+    });
+  }
+  await threadStore.appendTranscript(threadId, {
+    version: CURRENT_TRANSCRIPT_VERSION,
+    type: "turnFinished",
+    turnIndex: 0,
+    finishReason: "completed",
+    usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+    timestamp: baseTimestamp + seedMessages.length + 1,
+  });
+}
+
+async function restoreThreadSnapshot(
+  threadStore: FileThreadStore,
+  threadId: string,
+  homeDir: string,
+  originalMeta: ThreadMetadata | undefined,
+  originalTranscript: readonly TranscriptEntry[],
+): Promise<void> {
+  await threadStore.deleteThread(threadId).catch(() => {});
+  if (!originalMeta) return;
+
+  await threadStore.createThread({
+    id: threadId,
+    workingDirectory: originalMeta.workingDirectory || homeDir,
+    model: originalMeta.model ?? undefined,
+    reasoning: originalMeta.reasoning ?? undefined,
+    title: originalMeta.title ?? undefined,
+    tags: originalMeta.tags,
+  });
+
+  for (const entry of originalTranscript) {
+    const { sequence: _sequence, ...rest } = entry;
+    await threadStore.appendTranscript(threadId, rest as NewTranscriptEntry);
+  }
+}
+
 export async function maybeCompactThread(
   options: MaybeCompactThreadOptions,
 ): Promise<CompactThreadOutcome> {
@@ -424,39 +495,70 @@ export async function maybeCompactThread(
       return { compacted: false };
     }
 
-    await options.threadStore.deleteThread(options.threadId);
-    await options.threadStore.createThread({
-      id: options.threadId,
-      workingDirectory: options.homeDir,
-      model: options.model,
-      reasoning: options.reasoning,
-    });
-
-    const baseTimestamp = Date.now();
-    await options.threadStore.appendTranscript(options.threadId, {
-      version: CURRENT_TRANSCRIPT_VERSION,
-      type: "turnStarted",
-      turnIndex: 0,
-      userPrompt: seedUserPrompt,
-      timestamp: baseTimestamp,
-    });
-    for (let i = 0; i < seedMessages.length; i++) {
-      await options.threadStore.appendTranscript(options.threadId, {
-        version: CURRENT_TRANSCRIPT_VERSION,
-        type: "modelMessage",
-        turnIndex: 0,
-        message: seedMessages[i]!,
-        timestamp: baseTimestamp + 1 + i,
-      });
+    // Phase 1: Stage and verify the compacted thread under a temporary ID before touching threadId.
+    const stagingId = `compact-${crypto.randomUUID()}`;
+    try {
+      await writeCompactedSeedTranscript(
+        options.threadStore,
+        stagingId,
+        options.homeDir,
+        options.model,
+        options.reasoning,
+        seedUserPrompt,
+        seedMessages,
+      );
+      const stagedMessages = await options.threadStore.getMessages(stagingId);
+      if (stagedMessages.length !== seedMessages.length) {
+        throw new Error(
+          `Staged compaction verification failed: expected ${seedMessages.length} messages, got ${stagedMessages.length}`,
+        );
+      }
+    } finally {
+      await options.threadStore.deleteThread(stagingId).catch(() => {});
     }
-    await options.threadStore.appendTranscript(options.threadId, {
-      version: CURRENT_TRANSCRIPT_VERSION,
-      type: "turnFinished",
-      turnIndex: 0,
-      finishReason: "completed",
-      usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
-      timestamp: baseTimestamp + seedMessages.length + 1,
-    });
+
+    if (options.abortSignal?.aborted) {
+      return { compacted: false };
+    }
+
+    // Phase 2: Snapshot original thread, then replace with rollback on any commit failure.
+    const originalMeta = await options.threadStore.getThread(options.threadId);
+    const originalTranscript = await options.threadStore.getTranscript(
+      options.threadId,
+    );
+
+    try {
+      await options.threadStore.deleteThread(options.threadId);
+      await writeCompactedSeedTranscript(
+        options.threadStore,
+        options.threadId,
+        options.homeDir,
+        options.model,
+        options.reasoning,
+        seedUserPrompt,
+        seedMessages,
+      );
+    } catch (commitErr) {
+      logger.error(
+        `Compaction commit failed for "${options.threadId}"; restoring original thread`,
+        commitErr,
+        { subsystem: "engine" },
+      );
+      await restoreThreadSnapshot(
+        options.threadStore,
+        options.threadId,
+        options.homeDir,
+        originalMeta,
+        originalTranscript,
+      ).catch((restoreErr) => {
+        logger.error(
+          `Failed to restore thread "${options.threadId}" after compaction failure`,
+          restoreErr,
+          { subsystem: "engine" },
+        );
+      });
+      return { compacted: false };
+    }
 
     logger.info(
       `Auto-compaction completed for "${options.threadId}" (summaryChars=${result.summary.length}, attempts=${result.attempts})`,

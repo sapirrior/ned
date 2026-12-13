@@ -1,10 +1,14 @@
+import {
+  CURRENT_TRANSCRIPT_VERSION,
+  FileThreadStore,
+} from "@amaranthic/hernex";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createNedEngine, type NedEngine } from "../../src/engine/index.ts";
 import { createSettingsStore } from "../../src/settings/index.ts";
-import { compactMessages } from "../../src/utils/index.ts";
+import { compactMessages, maybeCompactThread } from "../../src/utils/index.ts";
 
 let tempDir = "";
 let server: ReturnType<typeof Bun.serve> | undefined;
@@ -410,5 +414,136 @@ describe("Auto-compaction & Compactor workflow", () => {
       "<previous-summary>\nmerged-summary-1\n</previous-summary>",
     );
     expect(result.summary).toBe(`merged-summary-${promptsSeen.length}`);
+  });
+
+  test("preserves original thread on staging or commit failure and cleans up staging threads", async () => {
+    server = Bun.serve({
+      port: 0,
+      async fetch() {
+        return createChatCompletionJson("Compacted summary text", 40, 10);
+      },
+    });
+
+    const failureModes = [
+      "staging-append",
+      "commit-create",
+      "commit-append",
+    ] as const;
+
+    for (const mode of failureModes) {
+      const storeDir = join(tempDir, `threads-${mode}`);
+      const realStore = new FileThreadStore({ home: storeDir });
+      await realStore.createThread({
+        id: "main",
+        workingDirectory: tempDir,
+        model: "compatible/local-test",
+        reasoning: "low",
+      });
+      await realStore.appendTranscript("main", {
+        version: CURRENT_TRANSCRIPT_VERSION,
+        type: "turnStarted",
+        turnIndex: 0,
+        userPrompt: "Original secret prompt",
+        timestamp: 1000,
+      });
+      await realStore.appendTranscript("main", {
+        version: CURRENT_TRANSCRIPT_VERSION,
+        type: "modelMessage",
+        turnIndex: 0,
+        message: { role: "user", content: "Original user message" },
+        timestamp: 1001,
+      });
+      await realStore.appendTranscript("main", {
+        version: CURRENT_TRANSCRIPT_VERSION,
+        type: "modelMessage",
+        turnIndex: 0,
+        message: { role: "assistant", content: "Original assistant reply" },
+        timestamp: 1002,
+      });
+      await realStore.appendTranscript("main", {
+        version: CURRENT_TRANSCRIPT_VERSION,
+        type: "turnFinished",
+        turnIndex: 0,
+        finishReason: "completed",
+        usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 },
+        timestamp: 1003,
+      });
+
+      const originalMessages = await realStore.getMessages("main");
+      let mainCommitAppends = 0;
+      let faultInjected = false;
+
+      const faultStore = new Proxy(realStore, {
+        get(target, prop, receiver) {
+          if (prop === "createThread") {
+            return async (
+              input: Parameters<FileThreadStore["createThread"]>[0],
+            ) => {
+              if (
+                mode === "commit-create" &&
+                input.id === "main" &&
+                !faultInjected
+              ) {
+                faultInjected = true;
+                throw new Error("Simulated createThread failure during commit");
+              }
+              return target.createThread(input);
+            };
+          }
+          if (prop === "appendTranscript") {
+            return async (
+              threadId: string,
+              entry: Parameters<FileThreadStore["appendTranscript"]>[1],
+            ) => {
+              if (
+                mode === "staging-append" &&
+                threadId.startsWith("compact-")
+              ) {
+                throw new Error(
+                  "Simulated appendTranscript failure during staging",
+                );
+              }
+              if (
+                mode === "commit-append" &&
+                threadId === "main" &&
+                !faultInjected
+              ) {
+                mainCommitAppends++;
+                if (mainCommitAppends === 2) {
+                  faultInjected = true;
+                  throw new Error(
+                    "Simulated appendTranscript failure during commit",
+                  );
+                }
+              }
+              return target.appendTranscript(threadId, entry);
+            };
+          }
+          const value = Reflect.get(target, prop, receiver);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+
+      const outcome = await maybeCompactThread({
+        homeDir: tempDir,
+        threadStore: faultStore,
+        threadId: "main",
+        messages: originalMessages,
+        lastStepTokens: 160_000,
+        model: "compatible/local-test",
+        apiKey: "sk-test",
+        baseUrl: `http://127.0.0.1:${server.port}/v1`,
+        reasoning: "low",
+        userPrompt: "Next prompt",
+      });
+
+      expect(outcome.compacted).toBe(false);
+      const afterThread = await realStore.getThread("main");
+      expect(afterThread).toBeDefined();
+      const afterMessages = await realStore.getMessages("main");
+      expect(afterMessages).toEqual(originalMessages);
+      const allThreads = await realStore.listThreads();
+      expect(allThreads.map((t) => t.id)).toEqual(["main"]);
+    }
   });
 });
