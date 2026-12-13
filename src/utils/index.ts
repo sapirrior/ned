@@ -15,6 +15,7 @@ export {
   type BrowserManagerOptions,
   type BrowserMcpClient,
   type BrowserPageState,
+  type BrowserScreenshotOutput,
 } from "./Browser.ts";
 export {
   compactMessages,

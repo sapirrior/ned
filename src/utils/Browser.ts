@@ -26,7 +26,6 @@ const browserIdleTimeoutMs = 2 * 60 * 1_000;
 const browserActionTimeoutMs = 30_000;
 const browserDownloadTimeoutMs = 120_000;
 const maxDownloadBytes = 100 * 1024 * 1024;
-const maxOutputChars = 16_000;
 const staleInstallLockMs = 10 * 60 * 1_000;
 
 interface ObscuraAssetSpec {
@@ -90,8 +89,13 @@ export interface BrowserPageState {
 
 export interface BrowserActionOutput {
   readonly text: string;
-  readonly fullText?: string;
-  readonly truncated: boolean;
+  readonly currentUrl?: string;
+  readonly currentTitle?: string;
+}
+
+export interface BrowserScreenshotOutput {
+  readonly bytes: Uint8Array;
+  readonly mimeType: string;
   readonly currentUrl?: string;
   readonly currentTitle?: string;
 }
@@ -116,6 +120,10 @@ export interface BrowserMcpClient {
   ): Promise<{
     readonly isError?: boolean;
     readonly text: string;
+    readonly image?: {
+      readonly data: string;
+      readonly mimeType: string;
+    };
   }>;
   close(): Promise<void>;
 }
@@ -153,6 +161,7 @@ const allowedInternalMcpTools = new Set<string>([
   "browser_scroll",
   "browser_wait_for",
   "browser_wait_for_text",
+  "browser_screenshot",
   "browser_tab_list",
   "browser_tab_close",
 ]);
@@ -322,23 +331,6 @@ const visibleViewportScript = `(() => {
   ].join("\\n");
 })()`;
 
-function truncateBrowserText(raw: string): {
-  readonly text: string;
-  readonly fullText?: string;
-  readonly truncated: boolean;
-} {
-  const redacted = redactSecrets(raw);
-  const chars = Array.from(redacted);
-  if (chars.length <= maxOutputChars) {
-    return { text: redacted, truncated: false };
-  }
-  return {
-    text: `${chars.slice(0, maxOutputChars).join("")}\n...[truncated to ${maxOutputChars} chars]`,
-    fullText: redacted,
-    truncated: true,
-  };
-}
-
 function extractMcpText(result: {
   readonly content?: readonly {
     readonly type?: string;
@@ -352,6 +344,27 @@ function extractMcpText(result: {
     }
   }
   return parts.join("\n").trim();
+}
+
+function extractMcpImage(result: {
+  readonly content?: readonly {
+    readonly type?: string;
+    readonly data?: string;
+    readonly mimeType?: string;
+  }[];
+}): { readonly data: string; readonly mimeType: string } | undefined {
+  for (const item of result.content ?? []) {
+    if (item.type === "image" && typeof item.data === "string" && item.data) {
+      return {
+        data: item.data,
+        mimeType:
+          typeof item.mimeType === "string" && item.mimeType
+            ? item.mimeType
+            : "image/png",
+      };
+    }
+  }
+  return undefined;
 }
 
 function parseSnapshotMetadata(text: string): {
@@ -453,16 +466,19 @@ async function createDefaultBrowserClient(input: {
         undefined,
         signal ? { signal } : undefined,
       );
+      const typedContent = result as {
+        readonly content?: readonly {
+          readonly type?: string;
+          readonly text?: string;
+          readonly data?: string;
+          readonly mimeType?: string;
+        }[];
+      };
+      const image = extractMcpImage(typedContent);
       return {
         isError: Boolean(result.isError),
-        text: extractMcpText(
-          result as {
-            readonly content?: readonly {
-              readonly type?: string;
-              readonly text?: string;
-            }[];
-          },
-        ),
+        text: extractMcpText(typedContent),
+        ...(image ? { image } : {}),
       };
     },
     close: async () => {
@@ -477,7 +493,7 @@ async function createDefaultBrowserClient(input: {
 
 /**
  * Manages the pinned Obscura binary, browser.json install metadata,
- * strict SSRF guards, single-tab ephemeral stdio MCP session, and 5-minute idle cleanup.
+ * strict SSRF guards, single-tab ephemeral stdio MCP session, and 2-minute idle cleanup.
  */
 export class BrowserManager {
   private readonly homeDir: string;
@@ -495,6 +511,7 @@ export class BrowserManager {
   private activeClient: BrowserMcpClient | null = null;
   private activeIsolatedHomeDir: string | null = null;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
+  private terminatePromise: Promise<void> | null = null;
   private operationQueue: Promise<void> = Promise.resolve();
   private pageState: BrowserPageState = { active: false };
 
@@ -871,7 +888,6 @@ export class BrowserManager {
       }
       return {
         text: "Ephemeral read-only browser session started (in-memory only, single tab, 2-minute idle timeout).",
-        truncated: false,
       };
     });
   }
@@ -887,6 +903,56 @@ export class BrowserManager {
         { expression: visibleViewportScript },
         signal,
       );
+    });
+  }
+
+  async captureScreenshot(
+    options: {
+      readonly fullPage?: boolean;
+      readonly selector?: string;
+    } = {},
+    signal?: AbortSignal,
+  ): Promise<BrowserScreenshotOutput> {
+    return this.enqueue(async () => {
+      signal?.throwIfAborted();
+      const client = await this.ensureSessionLocked();
+      this.resetIdleTimer();
+      const callSignal = this.buildActionSignal(signal);
+      const args: Record<string, unknown> = {};
+      if (options.fullPage !== undefined) {
+        args.full_page = options.fullPage;
+      }
+      if (options.selector) {
+        args.selector = options.selector;
+      }
+
+      const result = await client.callTool(
+        { name: "browser_screenshot", arguments: args },
+        callSignal,
+      );
+      if (result.isError) {
+        throw new Error(
+          redactSecrets(result.text || "Browser screenshot failed."),
+        );
+      }
+      if (!result.image?.data) {
+        throw new Error(
+          "Obscura browser_screenshot did not return image data.",
+        );
+      }
+
+      const bytes = new Uint8Array(Buffer.from(result.image.data, "base64"));
+      if (bytes.byteLength === 0) {
+        throw new Error("Obscura browser_screenshot returned an empty image.");
+      }
+
+      this.resetIdleTimer();
+      return {
+        bytes,
+        mimeType: result.image.mimeType || "image/png",
+        currentUrl: this.pageState.url,
+        currentTitle: this.pageState.title,
+      };
     });
   }
 
@@ -919,6 +985,11 @@ export class BrowserManager {
     return await this.runActionLocked(toolName, args, signal);
   }
 
+  private buildActionSignal(signal?: AbortSignal): AbortSignal {
+    const timeoutSignal = AbortSignal.timeout(this.actionTimeoutMs);
+    return signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+  }
+
   private async runActionLocked(
     toolName: string,
     args: Record<string, unknown>,
@@ -930,10 +1001,7 @@ export class BrowserManager {
     }
 
     this.resetIdleTimer();
-    const timeoutSignal = AbortSignal.timeout(this.actionTimeoutMs);
-    const combinedSignal = signal
-      ? AbortSignal.any([signal, timeoutSignal])
-      : timeoutSignal;
+    const combinedSignal = this.buildActionSignal(signal);
 
     const result = await client.callTool(
       { name: toolName, arguments: args },
@@ -975,12 +1043,9 @@ export class BrowserManager {
       };
     }
 
-    const bounded = truncateBrowserText(result.text);
     this.resetIdleTimer();
     return {
-      text: bounded.text,
-      ...(bounded.fullText ? { fullText: bounded.fullText } : {}),
-      truncated: bounded.truncated,
+      text: redactSecrets(result.text),
       currentUrl: this.pageState.url,
       currentTitle: this.pageState.title,
     };
@@ -1020,20 +1085,39 @@ export class BrowserManager {
       this.idleTimer = null;
     }
 
+    if (this.terminatePromise) {
+      await this.terminatePromise;
+    }
+
     const client = this.activeClient;
     const isolatedHomeDir = this.activeIsolatedHomeDir;
     this.activeClient = null;
     this.activeIsolatedHomeDir = null;
     this.pageState = { active: false };
 
-    if (client) {
-      logger.info(reason, { subsystem: "browser" });
-      await client.close().catch(() => {});
+    if (!client && !isolatedHomeDir) {
+      return;
     }
-    if (isolatedHomeDir) {
-      await rm(isolatedHomeDir, { recursive: true, force: true }).catch(
-        () => {},
-      );
+
+    const cleanup = (async () => {
+      if (client) {
+        logger.info(reason, { subsystem: "browser" });
+        await client.close().catch(() => {});
+      }
+      if (isolatedHomeDir) {
+        await rm(isolatedHomeDir, { recursive: true, force: true }).catch(
+          () => {},
+        );
+      }
+    })();
+
+    this.terminatePromise = cleanup;
+    try {
+      await cleanup;
+    } finally {
+      if (this.terminatePromise === cleanup) {
+        this.terminatePromise = null;
+      }
     }
   }
 }

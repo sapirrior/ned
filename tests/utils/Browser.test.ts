@@ -185,6 +185,7 @@ describe("BrowserManager SSRF, installer, and lifecycle", () => {
           return { text: "ok" };
         },
         close: async () => {
+          await new Promise((r) => setTimeout(r, 15));
           closedCount++;
         },
       }),
@@ -204,7 +205,10 @@ describe("BrowserManager SSRF, installer, and lifecycle", () => {
     expect(manager.getPageState().active).toBe(false);
 
     await manager.startSession();
-    await manager.terminateSession();
+    await Promise.all([
+      manager.terminateSession("first"),
+      manager.terminateSession("second"),
+    ]);
     expect(closedCount).toBe(2);
     expect(manager.getPageState().active).toBe(false);
   });

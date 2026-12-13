@@ -23,10 +23,11 @@ export const browserToolInputSchema = z.object({
       "back",
       "forward",
       "reload",
+      "screenshot",
       "terminate_session",
     ])
     .describe(
-      "Read-only browser action: 'start_session', 'navigate', 'snapshot', 'markdown', 'links', 'search', 'click', 'fill', 'select', 'press_key', 'scroll', 'wait', 'back', 'forward', 'reload', or 'terminate_session'.",
+      "Read-only browser action: 'start_session', 'navigate', 'snapshot', 'markdown', 'links', 'search', 'click', 'fill', 'select', 'press_key', 'scroll', 'wait', 'back', 'forward', 'reload', 'screenshot', or 'terminate_session'.",
     ),
   url: z
     .string()
@@ -44,7 +45,7 @@ export const browserToolInputSchema = z.object({
     .string()
     .optional()
     .describe(
-      "CSS selector (required for 'select', optional for 'wait' or 'click'/'fill' fallback).",
+      "CSS selector (required for 'select', optional for 'wait' or 'screenshot').",
     ),
   value: z
     .string()
@@ -60,7 +61,12 @@ export const browserToolInputSchema = z.object({
     .enum(["up", "down", "top", "bottom"])
     .optional()
     .describe("Scroll direction for 'scroll' (default 'down')."),
-  wait_text: z.string().optional().describe("Text to wait for in 'wait'."),
+  wait_text: z
+    .string()
+    .optional()
+    .describe(
+      "Text to wait for in 'wait', or before capturing in 'screenshot'.",
+    ),
   timeout_ms: z
     .number()
     .int()
@@ -68,11 +74,20 @@ export const browserToolInputSchema = z.object({
     .max(15_000)
     .optional()
     .describe("Wait timeout in milliseconds for 'wait' (500..15000)."),
+  settle_ms: z
+    .number()
+    .int()
+    .min(0)
+    .max(10_000)
+    .optional()
+    .describe(
+      "Optional settle delay in milliseconds before 'screenshot' (0..10000, default 500).",
+    ),
   full_page: z
     .boolean()
     .optional()
     .describe(
-      "For 'markdown': false (default) reads only the visible viewport; true extracts the full rendered page.",
+      "For 'markdown': false (default) reads only the visible viewport; true extracts the full rendered page. For 'screenshot': true captures the full scrollable page.",
     ),
   max_chars: z
     .number()
@@ -96,11 +111,22 @@ export interface BrowserToolOutput {
   readonly action: BrowserToolInput["action"];
   readonly current_url?: string;
   readonly current_title?: string;
-  readonly output?: string;
   readonly workspace_path?: string;
-  readonly total_chars?: number;
-  readonly truncated?: boolean;
+  readonly mime_type?: string;
+  readonly size_bytes?: number;
+  readonly output?: string;
   readonly error?: string;
+}
+
+function extensionForScreenshotMime(mimeType: string): string {
+  switch (mimeType.toLowerCase()) {
+    case "image/jpeg":
+      return ".jpg";
+    case "image/webp":
+      return ".webp";
+    default:
+      return ".png";
+  }
 }
 
 function isLikelyPasswordRef(
@@ -122,6 +148,25 @@ function isLikelyPasswordRef(
   return false;
 }
 
+async function delayWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0) {
+    signal?.throwIfAborted();
+    return;
+  }
+  signal?.throwIfAborted();
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason ?? new Error("Aborted"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 /**
  * Main-agent-only, read-only Obscura browser tool guarded by SSRF checks and Automod.
  */
@@ -133,41 +178,16 @@ export function createBrowserTool(
     ? new UploadService({ workspace: workspaceService })
     : undefined;
 
-  async function formatToolOutput(
+  function formatToolOutput(
     action: BrowserToolInput["action"],
     result: BrowserActionOutput,
-  ): Promise<BrowserToolOutput> {
-    if (result.truncated && result.fullText && uploadService) {
-      const saved = await uploadService.saveTextUpload(
-        `browser-${randomUUID()}`,
-        ".txt",
-        result.fullText,
-      );
-      const preview = Array.from(result.fullText).slice(0, 2_000).join("");
-      return {
-        ok: true,
-        action,
-        current_url: result.currentUrl,
-        current_title: result.currentTitle,
-        workspace_path: saved.path,
-        total_chars: result.fullText.length,
-        truncated: true,
-        output: [
-          `Long browser output (${result.fullText.length} chars) was saved to ${saved.path}. Use workspace(action='read', workspace_path='${saved.path}') to inspect it.`,
-          "",
-          "Preview:",
-          preview,
-        ].join("\n"),
-      };
-    }
-
+  ): BrowserToolOutput {
     return {
       ok: true,
       action,
       current_url: result.currentUrl,
       current_title: result.currentTitle,
       output: result.text,
-      truncated: result.truncated,
     };
   }
 
@@ -369,7 +389,58 @@ export function createBrowserTool(
           const result = await browserManager.readVisibleViewport(
             context.abortSignal,
           );
-          return await formatToolOutput(args.action, result);
+          return formatToolOutput(args.action, result);
+        }
+
+        if (args.action === "screenshot") {
+          if (!uploadService) {
+            return {
+              ok: false,
+              action: args.action,
+              error: "Workspace upload service is required for screenshots.",
+            };
+          }
+          const waitText = args.wait_text?.trim();
+          if (waitText) {
+            const timeoutSeconds = Math.max(
+              1,
+              Math.ceil((args.timeout_ms ?? 5_000) / 1_000),
+            );
+            await browserManager.callAllowedAction(
+              "browser_wait_for_text",
+              { text: waitText, timeout: timeoutSeconds },
+              context.abortSignal,
+            );
+          }
+          const settleMs = Math.min(args.settle_ms ?? 500, 10_000);
+          await delayWithAbort(settleMs, context.abortSignal);
+
+          const selector = args.selector?.trim();
+          const shot = await browserManager.captureScreenshot(
+            {
+              ...(args.full_page !== undefined
+                ? { fullPage: args.full_page }
+                : {}),
+              ...(selector ? { selector } : {}),
+            },
+            context.abortSignal,
+          );
+          const saved = await uploadService.saveBinaryUpload(
+            `browser-tool-screenshot-${randomUUID()}`,
+            extensionForScreenshotMime(shot.mimeType),
+            shot.bytes,
+            shot.mimeType,
+          );
+          return {
+            ok: true,
+            action: args.action,
+            current_url: shot.currentUrl,
+            current_title: shot.currentTitle,
+            workspace_path: saved.path,
+            mime_type: shot.mimeType,
+            size_bytes: saved.sizeBytes,
+            output: `Screenshot saved to ${saved.path}. Use media(action='transcribe_image', workspace_path='${saved.path}') to inspect it visually, or artifact(workspace_path='${saved.path}') to send it.`,
+          };
         }
 
         if (args.action === "wait") {
@@ -399,17 +470,7 @@ export function createBrowserTool(
           }
 
           const delayMs = Math.min(args.timeout_ms ?? 1_500, 15_000);
-          await new Promise<void>((resolve, reject) => {
-            const timer = setTimeout(resolve, delayMs);
-            context.abortSignal?.addEventListener(
-              "abort",
-              () => {
-                clearTimeout(timer);
-                reject(context.abortSignal?.reason ?? new Error("Aborted"));
-              },
-              { once: true },
-            );
-          });
+          await delayWithAbort(delayMs, context.abortSignal);
           return {
             ok: true,
             action: args.action,

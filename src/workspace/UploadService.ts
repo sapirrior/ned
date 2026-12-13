@@ -201,15 +201,43 @@ export class UploadService {
     ext: string,
     content: string,
   ): Promise<SavedUploadRecord> {
+    const bytes = new TextEncoder().encode(content);
+    return await this.writeContainedUpload(
+      stem,
+      ext || ".txt",
+      bytes,
+      "text/plain",
+    );
+  }
+
+  async saveBinaryUpload(
+    stem: string,
+    ext: string,
+    bytes: Uint8Array,
+    mimeType = "application/octet-stream",
+  ): Promise<SavedUploadRecord> {
+    if (bytes.byteLength > this.maxUploadBytes) {
+      throw new Error(
+        `Upload payload exceeded limit (${this.maxUploadBytes} bytes).`,
+      );
+    }
+    return await this.writeContainedUpload(stem, ext, bytes, mimeType);
+  }
+
+  private async writeContainedUpload(
+    stem: string,
+    ext: string,
+    bytes: Uint8Array,
+    mimeType: string,
+  ): Promise<SavedUploadRecord> {
     await this.workspace.ensureInitialized();
     const { stem: cleanStem, ext: cleanExt } = sanitizeUploadFilename(
       `${stem}${ext.startsWith(".") ? ext : `.${ext}`}`,
     );
-    const filename = `${cleanStem}${cleanExt || ".txt"}`;
+    const filename = `${cleanStem}${cleanExt || ".bin"}`;
     const relPath = `uploads/${filename}`;
     const { absolutePath } = await this.workspace.resolveContainedPath(relPath);
     const tempPath = `${absolutePath}.tmp-${crypto.randomUUID()}`;
-    const bytes = new TextEncoder().encode(content);
 
     try {
       await Bun.write(tempPath, bytes);
@@ -223,7 +251,7 @@ export class UploadService {
     return {
       path: relPath,
       originalName: filename,
-      mimeType: "text/plain",
+      mimeType,
       sizeBytes: bytes.byteLength,
     };
   }
