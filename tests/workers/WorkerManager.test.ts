@@ -1,3 +1,4 @@
+import { FileThreadStore } from "@amaranthic/hernex";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -274,5 +275,177 @@ describe("WorkerManager & createWorkerToolRegistry", () => {
     }
     expect(injected).toHaveLength(1);
     expect(injected[0]).toContain(`<worker_event id="${w2.id}"`);
+  });
+
+  test("enforces maxActiveWorkers and single-resume across concurrent spawn and sendMessage calls", async () => {
+    server = Bun.serve({
+      port: 0,
+      async fetch() {
+        return createChatCompletionSse("Done.");
+      },
+    });
+
+    const store = await createWorkerStore({ homeDir: tempDir });
+    const workspace = new WorkspaceService({ homeDir: tempDir });
+    await workspace.ensureInitialized();
+
+    const realThreads = new FileThreadStore({
+      home: resolveWorkerThreadHomeDir(tempDir),
+    });
+    let releaseGetThread!: () => void;
+    const getThreadGate = new Promise<void>((resolve) => {
+      releaseGetThread = resolve;
+    });
+    const gatedThreads = new Proxy(realThreads, {
+      get(target, prop, receiver) {
+        if (prop === "getThread") {
+          return async (id: string) => {
+            await getThreadGate;
+            return target.getThread(id);
+          };
+        }
+        const value = Reflect.get(target, prop, receiver);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+
+    const manager = new WorkerManager({
+      homeDir: tempDir,
+      store,
+      threadStore: gatedThreads,
+      maxActiveWorkers: 2,
+      resolveProvider: () => ({
+        modelId: "compatible/local-test",
+        apiKey: "sk-test",
+        baseUrl: `http://127.0.0.1:${server!.port}/v1`,
+        reasoning: "low",
+      }),
+      createWorkerTools: (sink: WorkerReportSink) =>
+        createWorkerToolRegistry({
+          homeDir: tempDir,
+          workspaceService: workspace,
+          reportSink: sink,
+        }),
+    });
+
+    const settled = await Promise.allSettled([
+      manager.spawn({ title: "W1", prompt: "P1" }),
+      manager.spawn({ title: "W2", prompt: "P2" }),
+      manager.spawn({ title: "W3", prompt: "P3" }),
+      manager.spawn({ title: "W4", prompt: "P4" }),
+    ]);
+
+    expect(settled.filter((r) => r.status === "fulfilled")).toHaveLength(2);
+    expect(settled.filter((r) => r.status === "rejected")).toHaveLength(2);
+    expect(store.list()).toHaveLength(2);
+
+    releaseGetThread();
+    const deadline = Date.now() + 5000;
+    while (
+      store.list().some((w) => w.status === "running") &&
+      Date.now() < deadline
+    ) {
+      await Bun.sleep(20);
+    }
+
+    // Concurrent sendMessage on same idle worker: only one resumes
+    const targetId = store.list()[0]!.id;
+    const [r1, r2] = await Promise.all([
+      manager.sendMessage({ id: targetId, prompt: "Again 1" }),
+      manager.sendMessage({ id: targetId, prompt: "Again 2" }),
+    ]);
+    expect([r1.ok, r2.ok].filter(Boolean)).toHaveLength(1);
+    await manager.stopAll();
+  });
+
+  test("marks worker failed on setup error and refuses delete while initializing until stopped", async () => {
+    server = Bun.serve({
+      port: 0,
+      async fetch() {
+        return createChatCompletionSse("Never reached.");
+      },
+    });
+
+    const store = await createWorkerStore({ homeDir: tempDir });
+    const workspace = new WorkspaceService({ homeDir: tempDir });
+    await workspace.ensureInitialized();
+
+    const realThreads = new FileThreadStore({
+      home: resolveWorkerThreadHomeDir(tempDir),
+    });
+    let mode: "throw" | "block" = "throw";
+    let releaseBlocked!: () => void;
+    const blockedPromise = new Promise<void>((resolve) => {
+      releaseBlocked = resolve;
+    });
+
+    const faultThreads = new Proxy(realThreads, {
+      get(target, prop, receiver) {
+        if (prop === "getThread") {
+          return async (id: string) => {
+            if (mode === "throw") {
+              throw new Error("Simulated thread store outage");
+            }
+            await blockedPromise;
+            return target.getThread(id);
+          };
+        }
+        const value = Reflect.get(target, prop, receiver);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+
+    const manager = new WorkerManager({
+      homeDir: tempDir,
+      store,
+      threadStore: faultThreads,
+      maxActiveWorkers: 2,
+      resolveProvider: () => ({
+        modelId: "compatible/local-test",
+        apiKey: "sk-test",
+        baseUrl: `http://127.0.0.1:${server!.port}/v1`,
+        reasoning: "low",
+      }),
+      createWorkerTools: (sink: WorkerReportSink) =>
+        createWorkerToolRegistry({
+          homeDir: tempDir,
+          workspaceService: workspace,
+          reportSink: sink,
+        }),
+    });
+
+    // F-07: setup failure transitions worker to failed and makes it deletable
+    const failedWorker = await manager.spawn({
+      title: "Setup Fail",
+      prompt: "Fail during setup",
+    });
+    const deadline = Date.now() + 5000;
+    while (
+      store.get(failedWorker.id)?.status === "running" &&
+      Date.now() < deadline
+    ) {
+      await Bun.sleep(15);
+    }
+    const failedRecord = store.get(failedWorker.id);
+    expect(failedRecord?.status).toBe("failed");
+    expect(failedRecord?.last_error).toContain("Simulated thread store outage");
+    expect((await manager.delete(failedWorker.id)).ok).toBe(true);
+
+    // F-08: delete is refused while worker is initializing until stopped and settled
+    mode = "block";
+    const blockedWorker = await manager.spawn({
+      title: "Blocked Init",
+      prompt: "Wait in setup",
+    });
+    const deleteWhileInit = await manager.delete(blockedWorker.id);
+    expect(deleteWhileInit.ok).toBe(false);
+    expect(deleteWhileInit.error).toContain("Stop it first");
+
+    const stopPromise = manager.stop(blockedWorker.id);
+    releaseBlocked();
+    await stopPromise;
+
+    expect(store.get(blockedWorker.id)?.status).toBe("stopped");
+    expect((await manager.delete(blockedWorker.id)).ok).toBe(true);
   });
 });

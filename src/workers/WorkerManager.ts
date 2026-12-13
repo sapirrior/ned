@@ -67,13 +67,14 @@ export interface WorkerManagerOptions {
 
 interface ActiveWorkerRun {
   readonly workerId: string;
-  readonly engine: AgentEngine;
+  engine: AgentEngine | undefined;
+  readonly abortController: AbortController;
   readonly pendingMessages: Array<{
     readonly messageRef: string;
     readonly text: string;
     readonly receivedAtUtc: string;
   }>;
-  currentPhase: "streaming" | "tool_executing";
+  currentPhase: "initializing" | "streaming" | "tool_executing";
   waitingQuestion: string | undefined;
   stopRequested: boolean;
   lastStepTokens: number | undefined;
@@ -95,6 +96,8 @@ export class WorkerManager implements WorkerControl {
   private readonly createWorkerTools: (sink: WorkerReportSink) => ToolRegistry;
 
   private readonly activeRunners = new Map<string, ActiveWorkerRun>();
+  private readonly pendingSpawnTokens = new Set<symbol>();
+  private readonly pendingLaunchTokens = new Map<string, symbol>();
   private readonly pendingEvents: WorkerEventPayload[] = [];
   private orchestrator: WorkerOrchestratorBridge | undefined;
   private unsubscribeIdle: (() => void) | undefined;
@@ -162,7 +165,9 @@ export class WorkerManager implements WorkerControl {
     });
 
     for (const run of active) {
-      run.engine.abort(reason);
+      run.stopRequested = true;
+      run.abortController.abort(reason);
+      run.engine?.abort(reason);
     }
 
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -229,6 +234,14 @@ export class WorkerManager implements WorkerControl {
     };
   }
 
+  private get activeOrReservedCount(): number {
+    return (
+      this.activeRunners.size +
+      this.pendingSpawnTokens.size +
+      this.pendingLaunchTokens.size
+    );
+  }
+
   async spawn(input: {
     readonly title: string;
     readonly prompt: string;
@@ -237,24 +250,30 @@ export class WorkerManager implements WorkerControl {
     if (this.shuttingDown) {
       throw new Error("Worker manager is shutting down.");
     }
-    if (this.activeRunners.size >= this.maxActiveWorkers) {
+    if (this.activeOrReservedCount >= this.maxActiveWorkers) {
       throw new Error(
         `Maximum concurrent workers reached (${this.maxActiveWorkers}). Wait for one to finish or stop one first.`,
       );
     }
 
-    // Validate provider credentials before creating the worker record.
+    // Validate provider credentials before reserving/creating the worker record.
     this.resolveProvider();
 
-    const record = await this.store.create({
-      title: input.title,
-      prompt: input.prompt,
-      status: "running",
-    });
+    const spawnToken = Symbol("spawn");
+    this.pendingSpawnTokens.add(spawnToken);
+    try {
+      const record = await this.store.create({
+        title: input.title,
+        prompt: input.prompt,
+        status: "running",
+      });
 
-    const maxSteps = input.maxSteps ?? this.defaultMaxSteps;
-    this.launchWorkerTurn(record, record.prompt, maxSteps);
-    return record;
+      const maxSteps = input.maxSteps ?? this.defaultMaxSteps;
+      this.launchWorkerTurn(record, record.prompt, maxSteps);
+      return record;
+    } finally {
+      this.pendingSpawnTokens.delete(spawnToken);
+    }
   }
 
   async sendMessage(input: {
@@ -275,6 +294,14 @@ export class WorkerManager implements WorkerControl {
       return { ok: false, error: `Worker "${input.id}" was not found.` };
     }
 
+    if (this.pendingLaunchTokens.has(existing.id)) {
+      return {
+        ok: false,
+        worker: existing,
+        error: `Worker "${existing.id}" is currently initializing. Wait for it to start or stop it first.`,
+      };
+    }
+
     const active = this.activeRunners.get(existing.id);
     if (active) {
       if (active.currentPhase === "tool_executing") {
@@ -288,11 +315,11 @@ export class WorkerManager implements WorkerControl {
       return {
         ok: false,
         worker: existing,
-        error: `Worker "${existing.id}" is currently mid-step. Wait for it to finish or stop it first.`,
+        error: `Worker "${existing.id}" is currently ${active.currentPhase === "initializing" ? "initializing" : "mid-step"}. Wait for it to finish or stop it first.`,
       };
     }
 
-    if (this.activeRunners.size >= this.maxActiveWorkers) {
+    if (this.activeOrReservedCount >= this.maxActiveWorkers) {
       return {
         ok: false,
         worker: existing,
@@ -302,18 +329,24 @@ export class WorkerManager implements WorkerControl {
 
     this.resolveProvider();
 
-    const updated = await this.store.update({
-      id: existing.id,
-      status: "running",
-      completed_at_utc: null,
-      last_error: null,
-    });
-    if (!updated) {
-      return { ok: false, error: `Worker "${input.id}" no longer exists.` };
-    }
+    const resumeToken = Symbol("resume");
+    this.pendingLaunchTokens.set(existing.id, resumeToken);
+    try {
+      const updated = await this.store.update({
+        id: existing.id,
+        status: "running",
+        completed_at_utc: null,
+        last_error: null,
+      });
+      if (!updated) {
+        return { ok: false, error: `Worker "${input.id}" no longer exists.` };
+      }
 
-    this.launchWorkerTurn(updated, input.prompt.trim(), this.defaultMaxSteps);
-    return { ok: true, worker: updated, action: "resumed" };
+      this.launchWorkerTurn(updated, input.prompt.trim(), this.defaultMaxSteps);
+      return { ok: true, worker: updated, action: "resumed" };
+    } finally {
+      this.pendingLaunchTokens.delete(existing.id);
+    }
   }
 
   async stop(id: string): Promise<{
@@ -332,7 +365,8 @@ export class WorkerManager implements WorkerControl {
     }
 
     active.stopRequested = true;
-    active.engine.abort("Stopped by orchestrator.");
+    active.abortController.abort("Stopped by orchestrator.");
+    active.engine?.abort("Stopped by orchestrator.");
 
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -362,8 +396,18 @@ export class WorkerManager implements WorkerControl {
     readonly deleted?: WorkerRecord;
     readonly error?: string;
   }> {
+    const trimmedId = id.trim();
+    if (
+      this.activeRunners.has(trimmedId) ||
+      this.pendingLaunchTokens.has(trimmedId)
+    ) {
+      return {
+        ok: false,
+        error: `Cannot delete active or initializing worker "${trimmedId}". Stop it first and wait for it to settle.`,
+      };
+    }
     try {
-      const deleted = await this.store.delete(id);
+      const deleted = await this.store.delete(trimmedId);
       if (!deleted) {
         return { ok: false, error: `Worker "${id}" was not found.` };
       }
@@ -387,7 +431,33 @@ export class WorkerManager implements WorkerControl {
     prompt: string,
     maxSteps: number,
   ): void {
-    const promise = this.executeWorkerTurn(record, prompt, maxSteps);
+    let resolveDone!: () => void;
+    const donePromise = new Promise<void>((resolve) => {
+      resolveDone = resolve;
+    });
+
+    const runRef: ActiveWorkerRun = {
+      workerId: record.id,
+      engine: undefined,
+      abortController: new AbortController(),
+      pendingMessages: [],
+      currentPhase: "initializing",
+      waitingQuestion: undefined,
+      stopRequested: false,
+      lastStepTokens: undefined,
+      promise: donePromise,
+    };
+
+    // Register synchronously so concurrency limits and stop/delete see initializing workers.
+    this.activeRunners.set(record.id, runRef);
+
+    const promise = this.executeWorkerTurn(
+      record,
+      prompt,
+      maxSteps,
+      runRef,
+      resolveDone,
+    );
     void promise.catch((err) => {
       logger.error("Unhandled worker execution error", err, {
         subsystem: "workers",
@@ -400,146 +470,10 @@ export class WorkerManager implements WorkerControl {
     record: WorkerRecord,
     prompt: string,
     maxSteps: number,
+    runRef: ActiveWorkerRun,
+    resolveDone: () => void,
   ): Promise<void> {
-    const provider = this.resolveProvider();
-
-    let threadMeta = await this.threadStore.getThread(record.thread_id);
-    if (!threadMeta) {
-      threadMeta = await this.threadStore.createThread({
-        id: record.thread_id,
-        workingDirectory: this.homeDir,
-        model: provider.modelId,
-        reasoning: provider.reasoning,
-      });
-    }
-
-    const transcript = await this.threadStore.getTranscript(record.thread_id);
-    let initialMessages = projectModelMessages(transcript);
-    let initialTurnCount = threadMeta.turnCount;
-
-    if (initialMessages.length > 0) {
-      const compacted = await maybeCompactThread({
-        homeDir: this.homeDir,
-        threadStore: this.threadStore,
-        threadId: record.thread_id,
-        messages: initialMessages,
-        lastStepTokens: undefined,
-        model: provider.modelId,
-        contextModel: provider.contextModel ?? provider.modelId,
-        apiKey: provider.apiKey,
-        baseUrl: provider.baseUrl,
-        reasoning: provider.reasoning,
-        userPrompt: prompt,
-      });
-      if (compacted.compacted && compacted.seedMessages) {
-        initialMessages = [...compacted.seedMessages];
-        initialTurnCount = 1;
-      }
-    }
-
-    let runRef!: ActiveWorkerRun;
-
-    const sink: WorkerReportSink = {
-      ask: async (message: string) => {
-        runRef.waitingQuestion = message;
-        runRef.engine.abort("Worker paused awaiting orchestrator reply.");
-      },
-      update: async (message: string) => {
-        this.enqueueEvent({
-          id: record.id,
-          title: record.title,
-          status: "running",
-          message,
-        });
-      },
-    };
-
-    const tools = this.createWorkerTools(sink);
-    const engine = new AgentEngine(
-      {
-        threadId: record.thread_id,
-        workingDirectory: this.homeDir,
-        model: provider.modelId,
-        apiKey: provider.apiKey,
-        baseUrl: provider.baseUrl,
-        tools,
-        reasoning: provider.reasoning,
-        maxSteps,
-        persist: true,
-        checkpoint: false,
-        home: resolveWorkerThreadHomeDir(this.homeDir),
-        threadStore: this.threadStore,
-        instructions: buildWorkerSystemPrompt(),
-        hooks: {
-          onAuthorizeTool: async () => ({ decision: "allow" }),
-          onBeforeTurn: async () => {
-            const skills = await listSkillSummaries({
-              homeDir: this.homeDir,
-            }).catch(() => []);
-            return {
-              injectedInstructions: formatWorkerPreTurnContext(skills),
-            };
-          },
-          onPostTool: async () => {
-            if (runRef.pendingMessages.length === 0) {
-              return undefined;
-            }
-            const drained = runRef.pendingMessages.splice(
-              0,
-              runRef.pendingMessages.length,
-            );
-            return {
-              additionalContext: formatInjectedContextXml(drained),
-            };
-          },
-          onError: (context) => {
-            if (
-              runRef.waitingQuestion ||
-              runRef.stopRequested ||
-              this.shuttingDown
-            ) {
-              logger.info(
-                `Worker turn interrupted (${context.origin}, turn ${context.turnIndex})`,
-                { subsystem: "workers", workerId: record.id },
-              );
-              return;
-            }
-            logger.error(
-              `Worker engine error (${context.origin}, turn ${context.turnIndex})`,
-              context.error,
-              { subsystem: "workers", workerId: record.id },
-            );
-          },
-        },
-      },
-      initialMessages,
-      initialTurnCount,
-    );
-
-    let resolveDone!: () => void;
-    const donePromise = new Promise<void>((resolve) => {
-      resolveDone = resolve;
-    });
-
-    runRef = {
-      workerId: record.id,
-      engine,
-      pendingMessages: [],
-      currentPhase: "streaming",
-      waitingQuestion: undefined,
-      stopRequested: false,
-      lastStepTokens: undefined,
-      promise: donePromise,
-    };
-
-    this.activeRunners.set(record.id, runRef);
-
-    logger.info(`Worker turn started: ${record.title}`, {
-      subsystem: "workers",
-      workerId: record.id,
-      model: provider.modelId,
-    });
-
+    let engine: AgentEngine | undefined;
     let finishReason: TurnFinishReason = "error";
     let hadFatalError = false;
     let fatalErrorMessage: string | undefined;
@@ -547,6 +481,162 @@ export class WorkerManager implements WorkerControl {
     let lastAssistantText = "";
 
     try {
+      const provider = this.resolveProvider();
+
+      let threadMeta = await this.threadStore.getThread(record.thread_id);
+      if (!threadMeta) {
+        if (
+          runRef.stopRequested ||
+          this.shuttingDown ||
+          runRef.abortController.signal.aborted
+        ) {
+          return;
+        }
+        threadMeta = await this.threadStore.createThread({
+          id: record.thread_id,
+          workingDirectory: this.homeDir,
+          model: provider.modelId,
+          reasoning: provider.reasoning,
+        });
+      }
+
+      const transcript = await this.threadStore.getTranscript(record.thread_id);
+      let initialMessages = projectModelMessages(transcript);
+      let initialTurnCount = threadMeta.turnCount;
+
+      if (initialMessages.length > 0) {
+        const compacted = await maybeCompactThread({
+          homeDir: this.homeDir,
+          threadStore: this.threadStore,
+          threadId: record.thread_id,
+          messages: initialMessages,
+          lastStepTokens: undefined,
+          model: provider.modelId,
+          contextModel: provider.contextModel ?? provider.modelId,
+          apiKey: provider.apiKey,
+          baseUrl: provider.baseUrl,
+          reasoning: provider.reasoning,
+          userPrompt: prompt,
+          abortSignal: runRef.abortController.signal,
+        });
+        if (
+          !runRef.abortController.signal.aborted &&
+          compacted.compacted &&
+          compacted.seedMessages
+        ) {
+          initialMessages = [...compacted.seedMessages];
+          initialTurnCount = 1;
+        }
+      }
+
+      if (
+        runRef.stopRequested ||
+        this.shuttingDown ||
+        runRef.abortController.signal.aborted
+      ) {
+        return;
+      }
+
+      const sink: WorkerReportSink = {
+        ask: async (message: string) => {
+          runRef.waitingQuestion = message;
+          runRef.engine?.abort("Worker paused awaiting orchestrator reply.");
+        },
+        update: async (message: string) => {
+          this.enqueueEvent({
+            id: record.id,
+            title: record.title,
+            status: "running",
+            message,
+          });
+        },
+      };
+
+      const tools = this.createWorkerTools(sink);
+      engine = new AgentEngine(
+        {
+          threadId: record.thread_id,
+          workingDirectory: this.homeDir,
+          model: provider.modelId,
+          apiKey: provider.apiKey,
+          baseUrl: provider.baseUrl,
+          tools,
+          reasoning: provider.reasoning,
+          maxSteps,
+          persist: true,
+          checkpoint: false,
+          home: resolveWorkerThreadHomeDir(this.homeDir),
+          threadStore: this.threadStore,
+          instructions: buildWorkerSystemPrompt(),
+          hooks: {
+            onAuthorizeTool: async () => {
+              if (runRef.stopRequested || this.shuttingDown) {
+                return { decision: "deny", reason: "Worker stopped." };
+              }
+              return { decision: "allow" };
+            },
+            onBeforeTurn: async () => {
+              const skills = await listSkillSummaries({
+                homeDir: this.homeDir,
+              }).catch(() => []);
+              return {
+                injectedInstructions: formatWorkerPreTurnContext(skills),
+              };
+            },
+            onPostTool: async () => {
+              if (runRef.pendingMessages.length === 0) {
+                return undefined;
+              }
+              const drained = runRef.pendingMessages.splice(
+                0,
+                runRef.pendingMessages.length,
+              );
+              return {
+                additionalContext: formatInjectedContextXml(drained),
+              };
+            },
+            onError: (context) => {
+              if (
+                runRef.waitingQuestion ||
+                runRef.stopRequested ||
+                this.shuttingDown
+              ) {
+                logger.info(
+                  `Worker turn interrupted (${context.origin}, turn ${context.turnIndex})`,
+                  { subsystem: "workers", workerId: record.id },
+                );
+                return;
+              }
+              logger.error(
+                `Worker engine error (${context.origin}, turn ${context.turnIndex})`,
+                context.error,
+                { subsystem: "workers", workerId: record.id },
+              );
+            },
+          },
+        },
+        initialMessages,
+        initialTurnCount,
+      );
+
+      runRef.engine = engine;
+      runRef.currentPhase = "streaming";
+
+      if (
+        runRef.stopRequested ||
+        this.shuttingDown ||
+        runRef.abortController.signal.aborted
+      ) {
+        engine.abort("Stopped before worker turn started.");
+        return;
+      }
+
+      logger.info(`Worker turn started: ${record.title}`, {
+        subsystem: "workers",
+        workerId: record.id,
+        model: provider.modelId,
+      });
+
       for await (const event of engine.runTurn({
         userPrompt: prompt,
         model: provider.modelId,
@@ -669,7 +759,7 @@ export class WorkerManager implements WorkerControl {
         .update({
           id: record.id,
           status: finalStatus,
-          turn_count: engine.currentTurn,
+          turn_count: engine?.currentTurn ?? record.turn_count,
           completed_at_utc: isTerminal ? nowIso : null,
           last_error:
             finalStatus === "failed"
