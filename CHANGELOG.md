@@ -4,6 +4,21 @@ All notable changes to Ned will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.9] - 2026-12-13
+
+Last-used channel routing for proactive turns (`ChannelManager`) and expanded MCP/channel configuration documentation.
+
+### Changed
+
+- **Last-Used Channel Routing (`ChannelManager.ts`)**
+  - Wrapped the shared `ChannelHost` per adapter via `createScopedHost(channelId)` during `ChannelManager.start()`, keeping `ChannelContract`, `NedChannelHost`, and existing adapters unchanged.
+  - Updated `ChannelManager.ownerOutput()` to route proactive turns (scheduled tasks, worker wake turns, and startup/background alerts) to the channel that most recently delivered an accepted message (`started` / `injected`) or handled a command (`CommandReply`), falling back automatically to the first available active adapter when unset or offline.
+
+### Documentation
+
+- Added `mcp_config.json` schema example and field reference table to `docs/configuring-ned.md` (Section 8).
+- Documented last-used channel routing and offline fallback behavior in `docs/using-ned.md`.
+
 ## [0.1.8] - 2026-12-13
 
 Optional read-only browser support (`browser_use: false` by default) powered by pinned Obscura `v0.2.9`, screenshot capture into `uploads/` for isolated `media` inspection, and mandatory skill checks for main and worker agents.
