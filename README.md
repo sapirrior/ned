@@ -119,7 +119,7 @@ Once connected, DM your bot on Discord. Use `!context`, `!info`, `!tasks`, `!wor
 - [**Using Ned**](docs/using-ned.md) — Chat commands, active-turn message handling, background workers, skills, workspace & uploads, memory, and scheduled tasks.
 - [**Configuring & Hosting Ned**](docs/configuring-ned.md) — VPS / `systemd` setup, environment variables vs. `settings.json`, custom provider URLs, and backups.
 - [**Ned Automod & Trust Security**](docs/ned-automod.md) — How `Automod`, `TrustGate`, and HMAC-signed `approvals.json` protect `run_mcp`, model tips, and honest trade-offs.
-- [**Ned Browser Use**](docs/ned-browser-use.md) — Read-only Obscura headless browser architecture, SSRF/Automod guards, visible-viewport reading, and `uploads/browser-<uuid>.txt` overflow.
+- [**Ned Browser Use**](docs/ned-browser-use.md) — Optional (`browser_use: false` by default) read-only Obscura browser for JS-heavy research/shopping searches, SSRF/Automod guards, screenshots, and `uploads/tool-result-<uuid>.txt` overflow.
 - [**Changelog**](CHANGELOG.md) — Release notes and version history.
 
 <br />

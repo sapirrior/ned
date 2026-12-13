@@ -1,6 +1,10 @@
-# Ned Browser Use (`browser`)
+# Ned Browser Use (`browser`, Optional)
 
-Ned includes a dedicated, **read-only** headless browser powered by a pinned [Obscura](https://github.com/h4ckf0r0day/obscura) (`v0.2.9`, `-stealth`) engine. It exists so Ned can read JavaScript-rendered pages, scroll through long documents, and use public on-page search bars or filters—**without** turning Ned into a login, password-vault, or account-automation bot.
+Ned includes an **optional**, strictly **read-only** headless browser powered by a pinned [Obscura](https://github.com/h4ckf0r0day/obscura) (`v0.2.9`, `-stealth`) engine.
+
+- **Disabled by default (`"browser_use": false`):** Unless you explicitly set `"browser_use": true` in `<NED_HOME>/settings.json`, the `browser` tool is invisible and unavailable to Ned.
+- **What it is for:** Visiting JavaScript-heavy pages, client-side docs, research, and public shopping/item searches or filters when `webFetch` is not enough.
+- **What it is NOT for (blocked by Automod):** Logins, accounts, passwords, OTPs, persisted cookies, checkouts/payments, or any state-mutating actions.
 
 ---
 
@@ -45,12 +49,13 @@ flowchart LR
 
 - **Visible-viewport `markdown`:** By default, `browser(action="markdown")` reads **only the currently visible viewport** (reporting `Viewport: sy..sy+vh / scrollHeight px`), so Ned can `scroll` (`down`, `up`, `top`, `bottom`) and read section by section instead of dumping huge pages at once. Pass `full_page: true` only when full-page Markdown is needed.
 - **Interactive `@eN` refs:** `snapshot` returns compact element references (`@e1`, `@e2`, ...) for public search boxes, filters, tabs, and accordions. Refs reset on navigation or DOM re-renders.
-- **Long-output overflow (`uploads/browser-<uuid>.txt`):** Any `browser` output exceeding **16,000 characters** is redacted for secrets, saved atomically to `workspace/uploads/browser-<uuid>.txt`, and returned as a 2,000-character preview plus `workspace_path` so Ned can inspect it via `workspace(action="read", ...)`.
+- **Screenshots (`action: "screenshot"`):** Captures a viewport, element (`selector`), or full-page (`full_page: true`) PNG directly into `workspace/uploads/browser-tool-screenshot-<uuid>.png` (never returning base64 into chat context) so Ned can inspect it via `media(action="transcribe_image", workspace_path=...)` or send it via `artifact`.
+- **Long-output overflow (`uploads/tool-result-<uuid>.txt`):** Any `browser` response exceeding **24,000 characters** is redacted for secrets and spilled by `NedToolRegistry` to `workspace/uploads/tool-result-<uuid>.txt`, returning a 4,000-character preview plus `full_output_path` so Ned can inspect it via `workspace(action="read", path=..., offset=0, limit=200)`.
 
 ---
 
 ## 4. Honest Caveats
 
 - **Requires `automod_model`:** Just like `mcp`, gated browser actions (`start_session` with URL, `navigate`, `click`, `fill`, `select`, `press_key`) fail closed when `automod_model` is still `dummy_automod`.
-- **No logins or screenshots:** Ned intentionally blocks login forms, passwords, OTPs, cookies persisted to disk, and screenshot rendering. Use your own browser for authenticated tasks.
+- **No logins or persisted cookies:** Ned intentionally blocks login forms, passwords, OTPs, and cookies persisted to disk. Use your own browser for authenticated tasks.
 - **Zero manual binary setup:** On first browser use, Ned downloads the pinned `v0.2.9` binary (~68–74 MB depending on OS/arch) into `<NED_HOME>/bin/obscura`, verifies its SHA-256 digest, and never re-downloads unless missing or mismatched.

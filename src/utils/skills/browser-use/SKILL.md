@@ -44,21 +44,25 @@ description: Playbook for Ned (main agent only) to browse, read, scroll, search,
 - **Find specific text or links:**
   - `action: "search"` (`value: "<query>"`) searches the current page without reading the whole document.
   - `action: "links"` lists links on the current page.
+- **Capture a screenshot when visual layout matters (`action: "screenshot"`):**
+  - Optional `full_page: true`, `selector`, `wait_text` (waits for text before snapping), and `settle_ms` (`0`–`10000`, default `500`; use `1500`–`3000` on heavy JS pages). Saves the image directly to `workspace/uploads/browser-tool-screenshot-<uuid>.png` and returns `workspace_path`.
+  - Inspect it via `media(action: "transcribe_image", workspace_path: "...")` (never expect raw image bytes in `browser` output).
 
 ### Step 3: Interact Safely (Public Search, Filters & Tabs Only)
 
-- **Click tabs/accordions/pagination (`action: "click"`):** Pass `ref` from the latest `snapshot` (or `selector` fallback).
-- **Type into public search/filter boxes (`action: "fill"`):** Pass `ref` (or `selector`) and `value`. Never target password, passcode, OTP, or login fields.
+- **Click tabs/accordions/pagination (`action: "click"`):** Pass `ref` from the latest `snapshot`.
+- **Type into public search/filter boxes (`action: "fill"`):** Pass `ref` from the latest `snapshot` and `value`. Never target password, passcode, OTP, or login fields.
 - **Pick dropdown filters (`action: "select"`):** Pass CSS `selector` and `value`.
 - **Submit a search (`action: "press_key"`):** Pass `key` (e.g., `"Enter"` or `"Escape"`).
 - **Wait for dynamic updates (`action: "wait"`):**
+  - On JS-heavy pages (shopping, search results, SPAs), wait after `navigate` or `press_key` (`Enter`) before reading or screenshotting.
   - Pass `wait_text` to wait for text to appear, or `selector` to wait for an element (`timeout_ms`: `500`–`15000`), or omit both for a brief settle delay.
 - **Re-snapshot after changes:** Whenever `navigate`, `click`, `back`, `forward`, `reload`, or dynamic JS re-renders the page, earlier `@eN` refs become stale—call `snapshot` again before interacting with new elements.
 
-### Step 4: Handle Long Outputs (`uploads/browser-<uuid>.txt`)
+### Step 4: Handle Long Outputs (`uploads/tool-result-<uuid>.txt`)
 
-- If any response exceeds `16,000` characters, Ned automatically saves the full redacted output to `workspace/uploads/browser-<uuid>.txt` and returns `workspace_path`, `total_chars`, and a short preview.
-- Use `workspace` (`action: "read"`, with `offset` / `limit`) to inspect the rest of that file rather than re-fetching the page.
+- If any response exceeds `24,000` characters, Ned's tool registry automatically saves the full redacted output to `workspace/uploads/tool-result-<uuid>.txt` and returns `full_output_path`, `full_output_chars`, and a short preview.
+- Use `workspace` (`action: "read"`, `path`, `offset`, `limit`) to inspect the rest of that file rather than re-fetching the page.
 
 ### Step 5: Terminate When Done
 

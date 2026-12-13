@@ -149,6 +149,7 @@ Located at `<NED_HOME>/settings.json` (permissions `0600`):
   "model": "google/gemini-2.5-flash",
   "media_model": "dummy_multimodel",
   "automod_model": "dummy_automod",
+  "browser_use": false,
   "effort": "medium",
   "channels": {
     "discord": {
@@ -172,6 +173,10 @@ Located at `<NED_HOME>/settings.json` (permissions `0600`):
   "workspace_max_write_bytes": 10485760
 }
 ```
+
+### Optional Read-Only Browser (`browser_use`)
+
+By default, `"browser_use"` is `false`, so the `browser` tool is completely hidden and unavailable to Ned. Set `"browser_use": true` in `<NED_HOME>/settings.json` (and ensure `automod_model` is configured) if you want Ned to visit JavaScript-heavy pages, do research, or run public shopping/item searches. It is strictly read-only and Automod blocks logins, persisted cookies, payments, and state mutations—see [Ned Browser Use](ned-browser-use.md).
 
 ### Custom OpenAI-Compatible Endpoint
 
