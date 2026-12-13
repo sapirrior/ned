@@ -4,6 +4,26 @@ All notable changes to Ned will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.8] - 2026-12-13
+
+Optional read-only browser support (`browser_use: false` by default) powered by pinned Obscura `v0.2.9`, screenshot capture into `uploads/` for isolated `media` inspection, and mandatory skill checks for main and worker agents.
+
+### Added
+
+- **Optional Read-Only Browser (`Browser.ts`, `BrowserTool.ts`, `SettingsSchema.ts`, `NedToolRegistry.ts`)**
+  - Added `browser_use` setting (defaults to `false`) in `settings.json`; unless explicitly enabled, `browser` is omitted from `NedToolRegistry` and unavailable to Ned (and never registered for background workers).
+  - Integrated pinned Obscura `v0.2.9` (`-stealth`) over private `stdio` with stripped environment, isolated temp `HOME`, RAM-only storage, single-tab popup cleanup, balanced V8 heap/execution budgets (`--max-old-space-size=192`), 2-minute idle timeout, `ipaddr.js` + DNS SSRF validation, and `TrustGate`/`Automod` read-only moderation.
+  - Added `action: "screenshot"` saving PNG/image bytes directly via `UploadService.saveBinaryUpload()` to `workspace/uploads/browser-tool-screenshot-<uuid>.<ext>` (never returning base64 to chat context) for inspection via `media(action="transcribe_image")` or delivery via `artifact`, with optional `wait_text` and `settle_ms` (`0..10000`, default `500`) settle handling.
+  - Added `docs/ned-browser-use.md`, `browser-use` skill, and `configuring-ned.md` / `README.md` documentation.
+
+### Changed & Fixed
+
+- **Centralized Browser Spillover & Deduplicated Shutdown (`Browser.ts`, `BrowserTool.ts`, `NedToolRegistry.ts`)**
+  - Removed per-tool 16k truncation and `uploads/browser-*.txt` spillover so `browser` text outputs flow through `NedToolRegistry`'s centralized 24k spillover (`uploads/tool-result-<uuid>.txt`) while preserving `current_url` and `current_title`.
+  - Deduplicated concurrent `BrowserManager.terminateSession()` calls via an in-flight `terminatePromise` so shutdown awaits full client close and temp-directory cleanup.
+- **Mandatory Skill Checking (`SystemPrompt.ts`, `WorkerPrompt.ts`)**
+  - Updated main and worker prompts so checking `<available_skills>` (and `search_skills`/`list_skills` if unclear) and loading/following any matching `SKILL.md` is mandatory before acting on non-trivial tasks.
+
 ## [0.1.7] - 2026-12-13
 
 Reliability, concurrency, and security-hardening release addressing compaction cancellation and rollback safety, MCP approval atomicity, `!clear` authorization boundaries, bounded search caching, worker lifecycle guards, oversized tool-output spillover, graceful shutdown settlement, and accurate incomplete-turn status reporting.
