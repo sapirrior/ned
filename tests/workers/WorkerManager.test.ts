@@ -448,4 +448,55 @@ describe("WorkerManager & createWorkerToolRegistry", () => {
     expect(store.get(blockedWorker.id)?.status).toBe("stopped");
     expect((await manager.delete(blockedWorker.id)).ok).toBe(true);
   });
+
+  test("stopAll returns false when timeout expires before settlement and true once settled", async () => {
+    const store = await createWorkerStore({ homeDir: tempDir });
+    const workspace = new WorkspaceService({ homeDir: tempDir });
+    await workspace.ensureInitialized();
+
+    const realThreads = new FileThreadStore({
+      home: resolveWorkerThreadHomeDir(tempDir),
+    });
+    let releaseGetThread!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseGetThread = resolve;
+    });
+    const gatedThreads = new Proxy(realThreads, {
+      get(target, prop, receiver) {
+        if (prop === "getThread") {
+          return async (id: string) => {
+            await gate;
+            return target.getThread(id);
+          };
+        }
+        const value = Reflect.get(target, prop, receiver);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+
+    const manager = new WorkerManager({
+      homeDir: tempDir,
+      store,
+      threadStore: gatedThreads,
+      maxActiveWorkers: 2,
+      resolveProvider: () => ({
+        modelId: "compatible/local-test",
+        apiKey: "sk-test",
+        baseUrl: "http://127.0.0.1:1/v1",
+        reasoning: "low",
+      }),
+      createWorkerTools: (sink: WorkerReportSink) =>
+        createWorkerToolRegistry({
+          homeDir: tempDir,
+          workspaceService: workspace,
+          reportSink: sink,
+        }),
+    });
+
+    await manager.spawn({ title: "Slow Worker", prompt: "Wait" });
+    expect(await manager.stopAll("Shutdown", 25)).toBe(false);
+
+    releaseGetThread();
+    expect(await manager.stopAll("Shutdown", 0)).toBe(true);
+  });
 });

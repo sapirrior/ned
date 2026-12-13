@@ -292,8 +292,14 @@ export class Application {
         this.taskManager.stop();
       }
 
-      if (this.workerManager) {
-        await this.workerManager.stopAll(reason);
+      const workersSettled = this.workerManager
+        ? await this.workerManager.stopAll(reason)
+        : true;
+      if (!workersSettled) {
+        logger.warn(
+          "Shutdown wait timed out before all workers settled; deferring history database close.",
+          { subsystem: "app" },
+        );
       }
 
       if (this.coordinator) {
@@ -302,9 +308,18 @@ export class Application {
         this.engine.abort(reason);
       }
 
+      const turnSettled = this.engine
+        ? await this.engine.waitForIdle(5000)
+        : true;
       if (this.engine) {
-        await this.engine.waitForIdle(5000);
-        logger.info("Active turn settled", { subsystem: "app" });
+        if (turnSettled) {
+          logger.info("Active turn settled", { subsystem: "app" });
+        } else {
+          logger.warn(
+            "Shutdown wait timed out before active turn settled; deferring history database close.",
+            { subsystem: "app" },
+          );
+        }
       }
 
       if (this.channels) {
@@ -313,8 +328,20 @@ export class Application {
       }
 
       if (this.engine) {
-        this.engine.close();
-        logger.info("History database closed", { subsystem: "app" });
+        if (workersSettled && turnSettled) {
+          this.engine.close();
+          logger.info("History database closed", { subsystem: "app" });
+        } else {
+          void Promise.allSettled([
+            this.workerManager?.stopAll(reason, 0) ?? Promise.resolve(true),
+            this.engine.waitForIdle(0),
+          ]).then(() => {
+            this.engine?.close();
+            logger.info("History database closed after deferred settlement", {
+              subsystem: "app",
+            });
+          });
+        }
       }
     })();
 

@@ -150,14 +150,17 @@ export class WorkerManager implements WorkerControl {
     void this.flushEvents();
   }
 
-  async stopAll(reason = "Application shutting down."): Promise<void> {
+  async stopAll(
+    reason = "Application shutting down.",
+    timeoutMs = 5000,
+  ): Promise<boolean> {
     this.shuttingDown = true;
     this.unsubscribeIdle?.();
     this.unsubscribeIdle = undefined;
 
     const active = [...this.activeRunners.values()];
     if (active.length === 0) {
-      return;
+      return true;
     }
 
     logger.info(`Stopping ${active.length} active worker(s): ${reason}`, {
@@ -170,12 +173,19 @@ export class WorkerManager implements WorkerControl {
       run.engine?.abort(reason);
     }
 
+    const allSettled = Promise.allSettled(
+      active.map((run) => run.promise),
+    ).then(() => true);
+    if (timeoutMs <= 0) {
+      return await allSettled;
+    }
+
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      await Promise.race([
-        Promise.allSettled(active.map((run) => run.promise)),
-        new Promise<void>((resolve) => {
-          timer = setTimeout(resolve, 5000);
+      return await Promise.race([
+        allSettled,
+        new Promise<boolean>((resolve) => {
+          timer = setTimeout(() => resolve(false), timeoutMs);
         }),
       ]);
     } finally {

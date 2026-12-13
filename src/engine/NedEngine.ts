@@ -249,6 +249,7 @@ export class NedEngine implements TurnDispatcher {
   private activeLatestAssistantText: string | undefined;
   private activeAbortReason: string | null = null;
   private activeTurnAbortController: AbortController | null = null;
+  private closed = false;
 
   constructor(options: NedEngineOptions = {}) {
     this.homeDir = options.homeDir ?? resolveHomeDir();
@@ -802,17 +803,21 @@ export class NedEngine implements TurnDispatcher {
     this.engine.abort(reason);
   }
 
-  async waitForIdle(timeoutMs = 5000): Promise<void> {
-    if (!this.running || !this.activeTurnPromise) return;
+  async waitForIdle(timeoutMs = 5000): Promise<boolean> {
+    if (!this.running || !this.activeTurnPromise) return true;
+    const pending = this.activeTurnPromise.then(
+      () => true,
+      () => true,
+    );
+    if (timeoutMs <= 0) {
+      return await pending;
+    }
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      await Promise.race([
-        this.activeTurnPromise.then(
-          () => {},
-          () => {},
-        ),
-        new Promise<void>((resolve) => {
-          timer = setTimeout(resolve, timeoutMs);
+      return await Promise.race([
+        pending,
+        new Promise<boolean>((resolve) => {
+          timer = setTimeout(() => resolve(false), timeoutMs);
         }),
       ]);
     } finally {
@@ -821,6 +826,8 @@ export class NedEngine implements TurnDispatcher {
   }
 
   close(): void {
+    if (this.closed) return;
+    this.closed = true;
     this.history?.close();
   }
 
@@ -1021,6 +1028,7 @@ export class NedEngine implements TurnDispatcher {
         let savedToHistory = false;
         if (
           this.history &&
+          !this.closed &&
           turnCompleted &&
           !hadFatalError &&
           turnEntries.length > 1

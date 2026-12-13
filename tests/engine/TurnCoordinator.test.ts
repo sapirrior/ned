@@ -559,4 +559,48 @@ describe("TurnCoordinator", () => {
     };
     expect(untouched.content).toBe("W".repeat(500));
   });
+
+  test("NedEngine.waitForIdle returns false on timeout while turn is active and true once settled", async () => {
+    let releaseServer!: () => void;
+    const serverGate = new Promise<void>((resolve) => {
+      releaseServer = resolve;
+    });
+    const mockServer = Bun.serve({
+      port: 0,
+      async fetch() {
+        await serverGate;
+        const body =
+          `data: ${JSON.stringify({ id: "1", object: "chat.completion.chunk", choices: [{ index: 0, delta: { role: "assistant", content: "ok" }, finish_reason: null }] })}\n\n` +
+          `data: ${JSON.stringify({ id: "1", object: "chat.completion.chunk", choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\n` +
+          "data: [DONE]\n\n";
+        return new Response(body, {
+          headers: { "content-type": "text/event-stream" },
+        });
+      },
+    });
+
+    const engine = await createNedEngine({
+      homeDir: tempDir,
+      model: "compatible/local-test",
+      providerConfig: {
+        compatible: {
+          apiKey: "sk-test",
+          baseUrl: `http://127.0.0.1:${mockServer.port}/v1`,
+        },
+      },
+    });
+    try {
+      expect(await engine.waitForIdle(20)).toBe(true);
+      const turnPromise = engine.runTurn("Hello", {
+        output: createSilentOutput(),
+      });
+      expect(await engine.waitForIdle(25)).toBe(false);
+      releaseServer();
+      await turnPromise;
+      expect(await engine.waitForIdle(0)).toBe(true);
+    } finally {
+      engine.close();
+      mockServer.stop(true);
+    }
+  });
 });
