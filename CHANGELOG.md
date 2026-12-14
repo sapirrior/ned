@@ -4,6 +4,17 @@ All notable changes to Ned will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.11] - 2026-12-14
+
+Added authenticated `GET /history` and `GET /status` endpoints to the API channel (`channels.api`) so desktop and external clients can load conversation history, catch up after reconnects, search via FTS5, and display live runtime status.
+
+### Added
+
+- **API History & Status Endpoints (`ApiChannel.ts`, `HistoryStore.ts`, `ChannelHost.ts`, `ChannelManager.ts`)**
+  - Added `HistoryStore.queryHistory()` with role filtering (`user`/`assistant` default, optional `include_tools=true`), cursor pagination (`before_id`/`after_id` with `has_more`), and SQLite FTS5 search (`q`).
+  - Added leaf-only history/status contract types (`ChannelContract.ts`) and wired `getHistory`/`getStatus` through `NedChannelHost`, `ChannelManager` (`enabled_channels`, `last_active_channel`), and `Application`.
+  - Added `GET /status` and `GET /history` HTTP routes with strict query validation, null-byte rejection, and documentation in `docs/ned-api.md`.
+
 ## [0.1.10] - 2026-12-14
 
 Added a secure local-first HTTP + WebSocket API channel (`channels.api`) powered by `Bun.serve`, with single-session enforcement, localhost/reverse-proxy hardening, and zero-copy file streaming.
