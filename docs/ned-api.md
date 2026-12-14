@@ -91,6 +91,61 @@ Check server readiness, engine state, and whether a WebSocket client is currentl
 }
 ```
 
+### `GET /status`
+
+Retrieve a lightweight runtime status snapshot for desktop/client UI indicators (active model, effort, engine busy state, tasks, workers, and enabled channels).
+
+**Response (`200 OK`):**
+
+```json
+{
+  "ok": true,
+  "channel_id": "api",
+  "idle": true,
+  "accepts_input": true,
+  "client_connected": true,
+  "model": "openai/gpt-5",
+  "effort": "medium",
+  "turn_count": 4,
+  "history_count": 12,
+  "active_tasks": 1,
+  "max_tasks": 20,
+  "active_workers": 0,
+  "enabled_channels": ["discord", "api"],
+  "last_active_channel": "api"
+}
+```
+
+### `GET /history`
+
+Read persisted conversation history from Ned's SQLite `HistoryStore` (cursor-paginated or FTS5-searched, always returned in ascending `id` chronological order).
+
+- **Query parameters:**
+  - `limit`: optional integer `1..100` (default `50`)
+  - `before_id`: optional integer `>= 1` (load older messages before this message ID)
+  - `after_id`: optional integer `>= 0` (catch up on newer messages after this message ID)
+  - `q`: optional non-empty search string up to `500` characters (uses SQLite FTS5)
+  - `include_tools`: optional `"true"` or `"false"` (default `"false"`, returning only `user` and `assistant` messages)
+  - Note: `before_id`, `after_id`, and `q` are mutually exclusive (`400` if combined).
+
+**Response (`200 OK`):**
+
+```json
+{
+  "messages": [
+    {
+      "id": 1,
+      "role": "user",
+      "content": "Hello Ned",
+      "message_ref": "api:...",
+      "source": "turn",
+      "created_at": "2026-12-14T07:45:00.000Z"
+    }
+  ],
+  "has_more": false
+}
+```
+
 ### `POST /uploads`
 
 Stage an attachment before referencing its `upload_id` in a WebSocket `message` frame.

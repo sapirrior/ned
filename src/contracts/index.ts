@@ -5,8 +5,14 @@ export type {
 } from "./TurnContract.ts";
 export type {
   ChannelAdapter,
+  ChannelHistoryMessage,
+  ChannelHistoryQuery,
+  ChannelHistoryResult,
+  ChannelHistoryRole,
+  ChannelHistorySource,
   ChannelHost,
   ChannelLimits,
+  ChannelStatusSnapshot,
   CommandReply,
   InboundAttachment,
   InboundMessage,

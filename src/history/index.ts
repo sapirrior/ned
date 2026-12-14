@@ -6,6 +6,8 @@ export {
 export type {
   HistoryEntryInput,
   HistoryMessage,
+  HistoryQueryOptions,
+  HistoryQueryResult,
   HistoryReadOptions,
   HistoryRole,
   HistorySearchResult,

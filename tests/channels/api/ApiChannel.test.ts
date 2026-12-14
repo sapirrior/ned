@@ -14,6 +14,7 @@ import type {
   ParsedCommand,
   TurnOutput,
 } from "../../../src/contracts/index.ts";
+import { createHistoryStore } from "../../../src/history/index.ts";
 
 const validToken = "ned-test-api-token-with-at-least-32-chars";
 
@@ -440,5 +441,144 @@ describe("ApiChannel", () => {
     client.ws.close(1000, "done");
     await Bun.sleep(30);
     expect(channel.openOwnerOutput()).toBeUndefined();
+  });
+
+  test("serves GET /status snapshot with engine, task, worker, and channel state", async () => {
+    channel = new ApiChannel(createConfig(), validToken);
+    await channel.start(
+      createMockHost({
+        getStatus: () => ({
+          idle: false,
+          acceptsInput: true,
+          model: "openai/gpt-5",
+          effort: "medium",
+          turnCount: 4,
+          historyCount: 12,
+          activeTasks: 2,
+          maxTasks: 20,
+          activeWorkers: 1,
+          enabledChannels: ["discord", "api"],
+          lastActiveChannel: "api",
+        }),
+      }),
+    );
+
+    const res = await fetch(`http://127.0.0.1:${channel.boundPort}/status`, {
+      headers: { Authorization: `Bearer ${validToken}` },
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body).toEqual({
+      ok: true,
+      channel_id: "api",
+      idle: false,
+      accepts_input: true,
+      client_connected: false,
+      model: "openai/gpt-5",
+      effort: "medium",
+      turn_count: 4,
+      history_count: 12,
+      active_tasks: 2,
+      max_tasks: 20,
+      active_workers: 1,
+      enabled_channels: ["discord", "api"],
+      last_active_channel: "api",
+    });
+  });
+
+  test("serves GET /history with cursor pagination, role filtering, search, and strict validation", async () => {
+    const history = await createHistoryStore({
+      dbPath: join(tempDir, "history.db"),
+    });
+    try {
+      const entries = history.appendEntries([
+        { role: "user", content: "first question about GPUI" },
+        { role: "tool_call", content: "web_search(gpui)" },
+        { role: "tool_result", content: "gpui docs" },
+        { role: "assistant", content: "first answer about GPUI" },
+        { role: "user", content: "second question" },
+        { role: "assistant", content: "second answer" },
+      ]);
+
+      channel = new ApiChannel(createConfig(), validToken);
+      await channel.start(
+        createMockHost({
+          getHistory: (options) => history.queryHistory(options),
+        }),
+      );
+      const base = `http://127.0.0.1:${channel.boundPort}`;
+      const headers = { Authorization: `Bearer ${validToken}` };
+
+      // Default excludes tool_call/tool_result and respects limit + before_id
+      const page1 = await fetch(`${base}/history?limit=2`, { headers });
+      expect(page1.status).toBe(200);
+      const body1 = (await page1.json()) as {
+        messages: Array<{ id: number; role: string; content: string }>;
+        has_more: boolean;
+      };
+      expect(body1.has_more).toBe(true);
+      expect(body1.messages.map((m) => m.content)).toEqual([
+        "second question",
+        "second answer",
+      ]);
+
+      const page2 = await fetch(
+        `${base}/history?limit=2&before_id=${body1.messages[0]!.id}`,
+        { headers },
+      );
+      expect(page2.status).toBe(200);
+      const body2 = (await page2.json()) as {
+        messages: Array<{ id: number; role: string; content: string }>;
+        has_more: boolean;
+      };
+      expect(body2.has_more).toBe(false);
+      expect(body2.messages.map((m) => m.content)).toEqual([
+        "first question about GPUI",
+        "first answer about GPUI",
+      ]);
+
+      // Catch-up with after_id and include_tools=true
+      const catchup = await fetch(
+        `${base}/history?after_id=${entries[0]!.id}&include_tools=true&limit=2`,
+        { headers },
+      );
+      expect(catchup.status).toBe(200);
+      const catchupBody = (await catchup.json()) as {
+        messages: Array<{ role: string; content: string }>;
+        has_more: boolean;
+      };
+      expect(catchupBody.has_more).toBe(true);
+      expect(catchupBody.messages.map((m) => m.role)).toEqual([
+        "tool_call",
+        "tool_result",
+      ]);
+
+      // FTS5 search
+      const search = await fetch(`${base}/history?q=GPUI`, { headers });
+      expect(search.status).toBe(200);
+      const searchBody = (await search.json()) as {
+        messages: Array<{ content: string }>;
+      };
+      expect(searchBody.messages.map((m) => m.content)).toEqual([
+        "first question about GPUI",
+        "first answer about GPUI",
+      ]);
+
+      // Validation errors
+      const badCombo = await fetch(`${base}/history?before_id=5&after_id=1`, {
+        headers,
+      });
+      expect(badCombo.status).toBe(400);
+
+      const badLimit = await fetch(`${base}/history?limit=999`, { headers });
+      expect(badLimit.status).toBe(400);
+
+      const badIncludeTools = await fetch(`${base}/history?include_tools=yes`, {
+        headers,
+      });
+      expect(badIncludeTools.status).toBe(400);
+    } finally {
+      history.close();
+    }
   });
 });

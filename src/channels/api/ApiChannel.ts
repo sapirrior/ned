@@ -1,6 +1,7 @@
 import type { Server, ServerWebSocket } from "bun";
 import type {
   ChannelAdapter,
+  ChannelHistoryRole,
   ChannelHost,
   ChannelLimits,
   InboundAttachment,
@@ -25,8 +26,41 @@ const wsIdleTimeoutSec = 30;
 const maxBufferedOutboundFrames = 256;
 const clientMessageIdTtlMs = 5 * 60 * 1000;
 const maxRecentClientMessageIds = 100;
+const maxHistorySearchQueryChars = 500;
+const allHistoryRoles: readonly ChannelHistoryRole[] = [
+  "user",
+  "assistant",
+  "tool_call",
+  "tool_result",
+];
+const conversationHistoryRoles: readonly ChannelHistoryRole[] = [
+  "user",
+  "assistant",
+];
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function parseBoundedIntParam(
+  raw: string | null,
+  name: string,
+  min: number,
+  max: number,
+):
+  | { readonly ok: true; readonly value?: number }
+  | { readonly ok: false; readonly error: string } {
+  if (raw === null) return { ok: true };
+  if (!/^\d+$/.test(raw)) {
+    return { ok: false, error: `Invalid '${name}' query parameter.` };
+  }
+  const parsed = Number(raw);
+  if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) {
+    return {
+      ok: false,
+      error: `'${name}' must be an integer between ${min} and ${max}.`,
+    };
+  }
+  return { ok: true, value: parsed };
+}
 
 function jsonResponse(
   body: unknown,
@@ -168,6 +202,14 @@ export class ApiChannel implements ChannelAdapter {
       );
     }
 
+    if (req.method === "GET" && url.pathname === "/status") {
+      return this.handleStatusRequest();
+    }
+
+    if (req.method === "GET" && url.pathname === "/history") {
+      return this.handleHistoryRequest(url);
+    }
+
     if (req.method === "POST" && url.pathname === "/uploads") {
       try {
         const staged = await this.fileStore.stageUpload(req, url);
@@ -206,6 +248,149 @@ export class ApiChannel implements ChannelAdapter {
     }
 
     return jsonResponse({ error: "Not found." }, 404);
+  }
+
+  private handleStatusRequest(): Response {
+    const clientConnected = Boolean(
+      this.activeSocket && this.activeSocket.readyState === 1,
+    );
+    const snapshot = this.host?.getStatus?.();
+    if (!snapshot) {
+      return jsonResponse(
+        {
+          ok: true,
+          channel_id: this.id,
+          idle: this.host?.isIdle() ?? true,
+          accepts_input: this.host?.acceptsOwnerInput() ?? false,
+          client_connected: clientConnected,
+        },
+        200,
+      );
+    }
+
+    return jsonResponse(
+      {
+        ok: true,
+        channel_id: this.id,
+        idle: snapshot.idle,
+        accepts_input: snapshot.acceptsInput,
+        client_connected: clientConnected,
+        model: snapshot.model,
+        effort: snapshot.effort,
+        turn_count: snapshot.turnCount,
+        history_count: snapshot.historyCount,
+        active_tasks: snapshot.activeTasks,
+        max_tasks: snapshot.maxTasks,
+        active_workers: snapshot.activeWorkers,
+        enabled_channels: snapshot.enabledChannels ?? [this.id],
+        last_active_channel: snapshot.lastActiveChannel ?? null,
+      },
+      200,
+    );
+  }
+
+  private handleHistoryRequest(url: URL): Response {
+    if (!this.host?.getHistory) {
+      return jsonResponse({ error: "History store is unavailable." }, 503);
+    }
+
+    const limitParam = parseBoundedIntParam(
+      url.searchParams.get("limit"),
+      "limit",
+      1,
+      100,
+    );
+    if (!limitParam.ok) {
+      return jsonResponse({ error: limitParam.error }, 400);
+    }
+
+    const beforeParam = parseBoundedIntParam(
+      url.searchParams.get("before_id"),
+      "before_id",
+      1,
+      Number.MAX_SAFE_INTEGER,
+    );
+    if (!beforeParam.ok) {
+      return jsonResponse({ error: beforeParam.error }, 400);
+    }
+
+    const afterParam = parseBoundedIntParam(
+      url.searchParams.get("after_id"),
+      "after_id",
+      0,
+      Number.MAX_SAFE_INTEGER,
+    );
+    if (!afterParam.ok) {
+      return jsonResponse({ error: afterParam.error }, 400);
+    }
+
+    const rawIncludeTools = url.searchParams.get("include_tools");
+    if (
+      rawIncludeTools !== null &&
+      rawIncludeTools !== "true" &&
+      rawIncludeTools !== "false"
+    ) {
+      return jsonResponse(
+        { error: "Invalid 'include_tools' query parameter." },
+        400,
+      );
+    }
+    const includeTools = rawIncludeTools === "true";
+
+    const rawQuery = url.searchParams.get("q");
+    if (rawQuery !== null) {
+      if (containsNullByte(rawQuery)) {
+        return jsonResponse({ error: "Null bytes are not allowed." }, 400);
+      }
+      if (rawQuery.trim().length === 0) {
+        return jsonResponse(
+          { error: "Query parameter 'q' cannot be empty." },
+          400,
+        );
+      }
+      if (rawQuery.length > maxHistorySearchQueryChars) {
+        return jsonResponse(
+          {
+            error: `'q' exceeds maximum length of ${maxHistorySearchQueryChars} characters.`,
+          },
+          400,
+        );
+      }
+    }
+
+    if (
+      (beforeParam.value !== undefined && afterParam.value !== undefined) ||
+      (rawQuery !== null &&
+        (beforeParam.value !== undefined || afterParam.value !== undefined))
+    ) {
+      return jsonResponse(
+        {
+          error:
+            "Parameters 'before_id', 'after_id', and 'q' are mutually exclusive.",
+        },
+        400,
+      );
+    }
+
+    const result = this.host.getHistory({
+      roles: includeTools ? allHistoryRoles : conversationHistoryRoles,
+      limit: limitParam.value,
+      beforeId: beforeParam.value,
+      afterId: afterParam.value,
+      query: rawQuery ?? undefined,
+    });
+
+    if (!result) {
+      return jsonResponse({ error: "History store is unavailable." }, 503);
+    }
+
+    return jsonResponse(
+      {
+        messages: result.messages,
+        has_more: result.hasMore,
+      },
+      200,
+    );
   }
 
   private handleWsOpen(ws: ServerWebSocket<ApiSocketData>): void {

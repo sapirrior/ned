@@ -146,6 +146,23 @@ export class ChannelManager {
         }
         return reply;
       },
+      ...(this.host.getHistory
+        ? {
+            getHistory: (options) => this.host.getHistory?.(options),
+          }
+        : {}),
+      ...(this.host.getStatus
+        ? {
+            getStatus: () => {
+              const base = this.host.getStatus!();
+              return {
+                ...base,
+                enabledChannels: this.adapters.map((adapter) => adapter.id),
+                lastActiveChannel: this.lastActiveChannelId ?? null,
+              };
+            },
+          }
+        : {}),
     };
   }
 

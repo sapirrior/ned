@@ -63,6 +63,47 @@ export interface CommandReply {
   readonly file?: OutboundFile & { readonly deleteAfterSend?: boolean };
 }
 
+export type ChannelHistoryRole =
+  "user" | "assistant" | "tool_call" | "tool_result";
+
+export type ChannelHistorySource = "turn" | "tool_context" | "task" | "worker";
+
+export interface ChannelHistoryMessage {
+  readonly id: number;
+  readonly role: ChannelHistoryRole;
+  readonly content: string;
+  readonly message_ref: string | null;
+  readonly source: ChannelHistorySource;
+  readonly created_at: string;
+}
+
+export interface ChannelHistoryQuery {
+  readonly roles?: readonly ChannelHistoryRole[];
+  readonly beforeId?: number;
+  readonly afterId?: number;
+  readonly query?: string;
+  readonly limit?: number;
+}
+
+export interface ChannelHistoryResult {
+  readonly messages: readonly ChannelHistoryMessage[];
+  readonly hasMore: boolean;
+}
+
+export interface ChannelStatusSnapshot {
+  readonly idle: boolean;
+  readonly acceptsInput: boolean;
+  readonly model: string;
+  readonly effort: string;
+  readonly turnCount: number;
+  readonly historyCount: number;
+  readonly activeTasks: number;
+  readonly maxTasks: number;
+  readonly activeWorkers: number;
+  readonly enabledChannels?: readonly string[];
+  readonly lastActiveChannel?: string | null;
+}
+
 /** What the core exposes to a channel adapter. */
 export interface ChannelHost {
   isIdle(): boolean;
@@ -77,6 +118,8 @@ export interface ChannelHost {
     command: ParsedCommand,
     limits: ChannelLimits,
   ): Promise<CommandReply | undefined>;
+  getHistory?(options: ChannelHistoryQuery): ChannelHistoryResult | undefined;
+  getStatus?(): ChannelStatusSnapshot;
 }
 
 /** What a channel implements. */

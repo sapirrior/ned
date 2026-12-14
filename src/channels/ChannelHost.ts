@@ -1,7 +1,10 @@
 import { parseCommandText, runCommand } from "../commands/index.ts";
 import type {
+  ChannelHistoryQuery,
+  ChannelHistoryResult,
   ChannelHost,
   ChannelLimits,
+  ChannelStatusSnapshot,
   CommandReply,
   InboundMessage,
   InboundOutcome,
@@ -9,6 +12,7 @@ import type {
   TurnOutput,
 } from "../contracts/index.ts";
 import type { TurnCoordinator } from "../engine/index.ts";
+import type { HistoryStore } from "../history/index.ts";
 import { logger } from "../utils/index.ts";
 import {
   type FailedUploadRecord,
@@ -24,15 +28,18 @@ const replyPreviewChars = 300;
 export interface NedChannelHostOptions {
   readonly coordinator: TurnCoordinator;
   readonly uploads?: UploadService;
+  readonly history?: HistoryStore;
 }
 
 export class NedChannelHost implements ChannelHost {
   private readonly coordinator: TurnCoordinator;
   private readonly uploads: UploadService | undefined;
+  private readonly history: HistoryStore | undefined;
 
   constructor(options: NedChannelHostOptions) {
     this.coordinator = options.coordinator;
     this.uploads = options.uploads;
+    this.history = options.history;
   }
 
   isIdle(): boolean {
@@ -137,5 +144,30 @@ export class NedChannelHost implements ChannelHost {
     limits: ChannelLimits,
   ): Promise<CommandReply | undefined> {
     return await runCommand(command, this.coordinator, limits);
+  }
+
+  getHistory(options: ChannelHistoryQuery): ChannelHistoryResult | undefined {
+    return this.history?.queryHistory(options);
+  }
+
+  getStatus(): ChannelStatusSnapshot {
+    const status = this.coordinator.getStatus();
+    const tasksInfo = this.coordinator.getTasksInfo();
+    const workersInfo = this.coordinator.getWorkersInfo();
+    const activeWorkers = workersInfo.workers.filter(
+      (worker) => worker.status === "running" || worker.status === "waiting",
+    ).length;
+
+    return {
+      idle: this.isIdle(),
+      acceptsInput: this.acceptsOwnerInput(),
+      model: status.model,
+      effort: status.effort,
+      turnCount: status.turnCount,
+      historyCount: status.historyCount,
+      activeTasks: tasksInfo.tasks.length,
+      maxTasks: tasksInfo.maxTasks,
+      activeWorkers,
+    };
   }
 }

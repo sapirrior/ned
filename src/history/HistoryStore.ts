@@ -31,6 +31,19 @@ export interface HistoryReadOptions {
   readonly limit?: number;
 }
 
+export interface HistoryQueryOptions {
+  readonly roles?: readonly HistoryRole[];
+  readonly beforeId?: number;
+  readonly afterId?: number;
+  readonly query?: string;
+  readonly limit?: number;
+}
+
+export interface HistoryQueryResult {
+  readonly messages: readonly HistoryMessage[];
+  readonly hasMore: boolean;
+}
+
 export interface HistoryStoreOptions {
   readonly homeDir?: string;
   readonly dbPath?: string;
@@ -295,6 +308,106 @@ export class HistoryStore {
       )
       .all(safeLimit);
     return rows.reverse();
+  }
+
+  /**
+   * Cursor-paginated and FTS5-searchable history read for API clients.
+   * Always returns messages in ascending chronological (`id ASC`) order.
+   */
+  queryHistory(options: HistoryQueryOptions = {}): HistoryQueryResult {
+    const safeLimit = Math.max(
+      1,
+      Math.min(100, Math.trunc(options.limit ?? 50)),
+    );
+    const roles: readonly HistoryRole[] =
+      options.roles && options.roles.length > 0
+        ? options.roles
+        : ["user", "assistant"];
+    const rolePlaceholders = roles.map(() => "?").join(", ");
+    const fetchLimit = safeLimit + 1;
+
+    const trimmedQuery = options.query?.trim();
+    if (trimmedQuery) {
+      const ftsQuery = sanitizeFtsQuery(trimmedQuery);
+      const rows = ftsQuery
+        ? this.db
+            .query<HistoryMessage, [...HistoryRole[], string, number]>(
+              `
+              SELECT m.id, m.role, m.content, m.message_ref, m.source, m.created_at
+              FROM messages_fts
+              JOIN messages m ON m.id = messages_fts.rowid
+              WHERE m.role IN (${rolePlaceholders}) AND messages_fts MATCH ?
+              ORDER BY m.id DESC
+              LIMIT ?;
+            `,
+            )
+            .all(...roles, ftsQuery, fetchLimit)
+        : this.db
+            .query<HistoryMessage, [...HistoryRole[], string, number]>(
+              `
+              SELECT id, role, content, message_ref, source, created_at
+              FROM messages
+              WHERE role IN (${rolePlaceholders}) AND content LIKE ?
+              ORDER BY id DESC
+              LIMIT ?;
+            `,
+            )
+            .all(...roles, `%${trimmedQuery}%`, fetchLimit);
+      const hasMore = rows.length > safeLimit;
+      const sliced = hasMore ? rows.slice(0, safeLimit) : rows;
+      return { messages: sliced.reverse(), hasMore };
+    }
+
+    if (options.afterId !== undefined) {
+      const afterId = Math.max(0, Math.trunc(options.afterId));
+      const rows = this.db
+        .query<HistoryMessage, [...HistoryRole[], number, number]>(
+          `
+          SELECT id, role, content, message_ref, source, created_at
+          FROM messages
+          WHERE role IN (${rolePlaceholders}) AND id > ?
+          ORDER BY id ASC
+          LIMIT ?;
+        `,
+        )
+        .all(...roles, afterId, fetchLimit);
+      const hasMore = rows.length > safeLimit;
+      const sliced = hasMore ? rows.slice(0, safeLimit) : rows;
+      return { messages: sliced, hasMore };
+    }
+
+    if (options.beforeId !== undefined) {
+      const beforeId = Math.max(1, Math.trunc(options.beforeId));
+      const rows = this.db
+        .query<HistoryMessage, [...HistoryRole[], number, number]>(
+          `
+          SELECT id, role, content, message_ref, source, created_at
+          FROM messages
+          WHERE role IN (${rolePlaceholders}) AND id < ?
+          ORDER BY id DESC
+          LIMIT ?;
+        `,
+        )
+        .all(...roles, beforeId, fetchLimit);
+      const hasMore = rows.length > safeLimit;
+      const sliced = hasMore ? rows.slice(0, safeLimit) : rows;
+      return { messages: sliced.reverse(), hasMore };
+    }
+
+    const rows = this.db
+      .query<HistoryMessage, [...HistoryRole[], number]>(
+        `
+        SELECT id, role, content, message_ref, source, created_at
+        FROM messages
+        WHERE role IN (${rolePlaceholders})
+        ORDER BY id DESC
+        LIMIT ?;
+      `,
+      )
+      .all(...roles, fetchLimit);
+    const hasMore = rows.length > safeLimit;
+    const sliced = hasMore ? rows.slice(0, safeLimit) : rows;
+    return { messages: sliced.reverse(), hasMore };
   }
 
   close(): void {

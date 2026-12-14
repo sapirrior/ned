@@ -204,6 +204,7 @@ export class Application {
     const host = new NedChannelHost({
       coordinator: this.coordinator,
       uploads: uploadService,
+      history: this.engine.historyDb,
     });
 
     const channels = new ChannelManager({
