@@ -19,7 +19,7 @@ description: For Ned (the main agent) only. Use this skill when creating, listin
 
 Before creating or updating any schedule:
 
-1. Call the `time` tool (passing the owner's IANA `time_zone` from `<owner_profile>` if known, otherwise UTC) to get the exact current UTC and local time.
+1. Call the `time` tool (passing the owner's IANA `time_zone` from `<memory>` if known, otherwise UTC) to get the exact current UTC and local time.
 2. Never guess the current date, day of week, or UTC offset from memory.
 
 ## Step 2: Choose the Right Schedule Mode

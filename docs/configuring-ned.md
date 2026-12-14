@@ -127,8 +127,7 @@ On your very first boot, if `<NED_HOME>/settings.json` doesn't exist, Ned reads 
 - `NED_MEDIA_MODEL` (-> `media_model`, default `"dummy_multimodel"`)
 - `NED_AUTOMOD_MODEL` (-> `automod_model`, default `"dummy_automod"`)
 - `NED_EFFORT` (-> `effort`, default `"medium"`)
-- `NED_MEMORY_CHAR_LIMIT` (-> `memory_char_limit`, default `2200`)
-- `NED_USER_CHAR_LIMIT` (-> `user_char_limit`, default `1400`)
+- `NED_MEMORY_CHAR_LIMIT` (-> `memory_char_limit`, default `2500`)
 - `COMPATIBLE_BASE_URL` (-> `compatible_base_url`, optional custom OpenAI-compatible endpoint)
 
 Discord channel bootstrap variables (persisted under `channels.discord` when `channels.discord` is not yet in `settings.json`):
@@ -166,8 +165,7 @@ Located at `<NED_HOME>/settings.json` (permissions `0600`):
       "command_prefix": "!"
     }
   },
-  "memory_char_limit": 2200,
-  "user_char_limit": 1400,
+  "memory_char_limit": 2500,
   "pending_message_char_limit": 2000,
   "pending_context_max_items": 10,
   "pending_context_max_chars": 10000,
@@ -214,10 +212,7 @@ Everything Ned stores lives in one folder (`./.ned` by default, or `NED_HOME_DIR
   history.db          # SQLite + FTS5 searchable message history
   thread/             # Hernex main conversation transcript
   worker-threads/     # Isolated Hernex transcripts for background workers
-  memories/
-    SOUL.md           # Ned's personality / instructions
-    USER.md           # Owner profile notes
-    MEMORY.md         # Long-term memory notes
+  MEMORY.md           # Unified durable personal memory (facts, preferences, projects)
   workspace/          # Sandboxed area for Ned's file tools
     uploads/          # Files you send to Ned in Discord DMs
   skills/             # User-added skill folders (<skill-folder>/SKILL.md)

@@ -27,7 +27,7 @@ description: Guide for Ned (orchestrator) and background workers on when to dele
 
 ## 2. What Workers Have (and Don't Have)
 
-- **Isolated context**: Each worker runs in its own persisted thread with **no persona**, **no working memory** (`SOUL.md`, `USER.md`, `MEMORY.md`), and **no main-chat context** unless it searches `history`.
+- **Isolated context**: Each worker runs in its own persisted thread with **no main-agent personal memory** (`MEMORY.md`) and **no main-chat context** unless it searches `history`.
 - **Available tools**: `webSearch`, `webFetch`, `workspace`, `media`, `skill`, `history`, `time`, and `worker_report` (`ask` / `update`).
 - **Unavailable tools**: Workers do **not** have `memory`, `task`, `worker`, `mcp`, or `artifact`. They cannot send files directly to the owner or run MCP servers—they save deliverables in `workspace/` and cite exact relative `workspace_path`s so **Ned** can verify and send them via `artifact` or run any gated `mcp` action.
 

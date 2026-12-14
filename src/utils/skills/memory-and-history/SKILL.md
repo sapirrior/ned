@@ -9,8 +9,8 @@ Use working memory for durable facts that should survive compaction and `!clear`
 
 > **Access Split**:
 >
-> - **Ned (Main Agent)**: receives `<persona>`, `<owner_profile chars="N/limit">`, and `<working_notes chars="N/limit">` each turn, and has both `memory` and `history`.
-> - **Background Workers**: have **only `history`** (read-only). Workers have no `memory` tool and do not see `<owner_profile>` or `<working_notes>`.
+> - **Ned (Main Agent)**: receives `<memory chars="N/limit">` each turn, and has both `memory` and `history`.
+> - **Background Workers**: have **only `history`** (read-only). Workers have no `memory` tool and do not see `<memory>`.
 
 ---
 
@@ -33,21 +33,22 @@ Do **not** save:
 
 ---
 
-## 2. Pick the Right Target
+## 2. What Belongs in `<memory>`
 
-- **`target: "user"` (`<owner_profile>`)**: Stable owner profile—name, IANA `time_zone`, communication preferences, enduring constraints, recurring tools/platforms, and long-term roles.
-- **`target: "memory"` (`<working_notes>`)**: Working notes—active project decisions, architecture constraints, unresolved commitments, key `workspace/` paths for ongoing work, and durable environment/tool lessons.
-- **`SOUL.md`**: Never edit via `memory`; it is owner-controlled persona configuration.
-- **Avoid duplication**: Do not store the same item in both `user` and `memory`, and never copy whole conversations into working memory (that is what `history` is for).
+`memory` manages a single durable personal-memory document (`MEMORY.md`):
+
+- **Owner facts & preferences**: name, IANA `time_zone`, communication preferences, enduring constraints, recurring tools/platforms, and long-term roles.
+- **Active project context & decisions**: architecture constraints, unresolved commitments, key `workspace/` paths for ongoing work, and durable environment/tool lessons.
+- **Avoid bloat**: keep entries concise and never copy whole conversations into `MEMORY.md` (that is what `history` is for).
 
 ---
 
 ## 3. Read, Change, and Verify
 
-1. Inspect the already-injected `<owner_profile>` and `<working_notes>` before writing to check for duplicates or conflicts.
+1. Inspect the already-injected `<memory>` block before writing to check for duplicates or conflicts.
 2. Choose the right action:
    - **`append`**: Add a new standalone bullet when room is available.
-   - **`replace`**: Update or remove a single fact (`old_text` must match **exactly once** in the target). Keep each item on its own short bullet so `old_text` is easy to target.
+   - **`replace`**: Update or remove a single fact (`old_text` must match **exactly once**). Keep each item on its own short bullet so `old_text` is easy to target.
    - **`overwrite`**: Use when reorganizing/condensing multiple entries or recovering from a character limit. Call `read` first if you need exact current text and `remaining_chars`.
    - **`read`**: Use only when you need exact `char_count`, `char_limit`, `remaining_chars`, or raw text before a `replace`/`overwrite`.
 3. **Verify the result**: Confirm `ok: true` (and inspect `changed` and `remaining_chars`) before telling the owner a fact was saved.
@@ -82,10 +83,10 @@ Workflow:
 
 ### Worker Handoff Rule
 
-- Workers do not see `<owner_profile>` or `<working_notes>`. When spawning a worker, include any relevant owner preferences, timezone, or active constraints directly in the worker's brief.
+- Workers do not see `<memory>`. When spawning a worker, include any relevant owner preferences, timezone, or active constraints directly in the worker's brief.
 
 ---
 
 ## 6. Compaction Continuity
 
-Auto-compaction summarizes older turns; it does not replace intentional `memory` writes. Keep `<working_notes>` focused on current, still-relevant project state so key decisions and unresolved commitments remain sharp across compactions.
+Auto-compaction summarizes older turns; it does not replace intentional `memory` writes. Keep `<memory>` focused on current, still-relevant facts and project state so key decisions and unresolved commitments remain sharp across compactions.

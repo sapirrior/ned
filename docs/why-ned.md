@@ -81,7 +81,7 @@ flowchart TB
 
 ### 2. Orchestrator vs. Literal Robots
 
-- **Main Ned** owns your persona (`SOUL.md`), working notes (`USER.md`, `MEMORY.md`), schedules (`tasks.json`), file delivery (`artifact`), and gated `mcp` calls.
+- **Main Ned** owns your durable personal memory (`MEMORY.md`), schedules (`tasks.json`), file delivery (`artifact`), and gated `mcp` calls.
 - **Background workers** run on isolated threads with **safe tools only** (`webSearch`, `webFetch`, `workspace`, `media`, `history`, `time`, `skill`, `worker_report`) so heavy research runs in parallel without blocking your DM or widening the MCP attack surface.
 
 ### 3. Built for Real Hosting (Not Just Localhost)

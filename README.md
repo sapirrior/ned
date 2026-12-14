@@ -32,7 +32,7 @@
 <table>
   <tr>
     <td width="50%"><strong>One continuous conversation.</strong><br />Runs on a single persistent <code>main</code> thread in your Discord DM, with full-text searchable history in SQLite.</td>
-    <td width="50%"><strong>Memory that stays yours.</strong><br /><code>SOUL.md</code>, <code>USER.md</code>, and <code>MEMORY.md</code> live on your disk and are injected into the system prompt each turn.</td>
+    <td width="50%"><strong>Memory that stays yours.</strong><br /><code>MEMORY.md</code> lives on your disk and is injected into the system prompt each turn.</td>
   </tr>
   <tr>
     <td><strong>Sandboxed workspace.</strong><br />Send attachments in DMs (saved to <code>workspace/uploads/</code>), let Ned edit files inside <code>workspace/</code>, and receive deliverables back as attachments.</td>
@@ -107,7 +107,7 @@ export NED_MODEL="google/gemini-2.5-flash" # optional on first boot
 bun run start
 ```
 
-Once connected, DM your bot on Discord. Use `!context`, `!info`, `!tasks`, `!workers`, `!model`, `!mediamodel`, `!automodmodel`, `!effort`, `!soul`, `!clear`, `!stop`, `!stopworkers`, or `!archive` anytime.
+Once connected, DM your bot on Discord. Use `!context`, `!info`, `!tasks`, `!workers`, `!model`, `!mediamodel`, `!automodmodel`, `!effort`, `!clear`, `!stop`, `!stopworkers`, or `!archive` anytime.
 
 <br />
 
