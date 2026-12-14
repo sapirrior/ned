@@ -58,6 +58,33 @@ function sha256Hex(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
 }
 
+function canonicalJsonValue(value: unknown): unknown {
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) =>
+      item === undefined ? null : canonicalJsonValue(item),
+    );
+  }
+  const sorted: Record<string, unknown> = {};
+  for (const key of Object.keys(value as Record<string, unknown>).sort()) {
+    const child = (value as Record<string, unknown>)[key];
+    if (child !== undefined) {
+      sorted[key] = canonicalJsonValue(child);
+    }
+  }
+  return sorted;
+}
+
+/**
+ * Serializes JSON values with sorted object keys so semantically identical
+ * tool arguments hash identically regardless of property insertion order.
+ */
+export function canonicalJsonStringify(value: unknown): string {
+  return JSON.stringify(canonicalJsonValue(value));
+}
+
 function excerptText(text: string, maxChars: number): string {
   const trimmed = text.trim();
   const chars = Array.from(trimmed);
@@ -165,7 +192,7 @@ export class TrustGate {
     input.signal?.throwIfAborted();
 
     const rawArgs = input.arguments;
-    const argsJson = JSON.stringify(rawArgs);
+    const argsJson = canonicalJsonStringify(rawArgs);
     const snapshot = this.getSnapshot();
     const consumedKeys = await this.approvalStore.getConsumedKeys();
     const { ownerMessages, validSources } = this.buildTrustedOwnerWindow(
@@ -236,7 +263,7 @@ export class TrustGate {
     input.signal?.throwIfAborted();
 
     const rawArgs = input.arguments ?? {};
-    const argsJson = JSON.stringify(rawArgs);
+    const argsJson = canonicalJsonStringify(rawArgs);
     const argsHash = sha256Hex(argsJson);
 
     const toolDef: McpRemoteToolSummary | undefined =
@@ -516,7 +543,7 @@ export class TrustGate {
     signal?: AbortSignal,
   ): void {
     signal?.throwIfAborted();
-    if (JSON.stringify(rawArgs) !== expectedJson) {
+    if (canonicalJsonStringify(rawArgs) !== expectedJson) {
       throw new Error(
         "MCP tool arguments changed while authorization was being checked.",
       );

@@ -431,4 +431,213 @@ describe("TrustGate, Automod & McpTool", () => {
       expect(losers[0]!.guidance).toContain("Do not retry automatically");
     }
   });
+
+  test("unlocks pending approval on 'yes' even when retried arguments reorder nested object keys", async () => {
+    const home = await makeTempHome();
+    const { manager, getCallCount } = await createTestMcpManager(home);
+    const approvalStore = new ApprovalStore(home);
+
+    let snapshot: TrustGateSnapshot = {
+      capturedAtUtc: new Date().toISOString(),
+      originSource: "turn",
+      ownerMessages: [
+        {
+          key: "ref:m-req",
+          at: new Date(Date.now() - 1000).toISOString(),
+          text: "Check the repository",
+          isCurrentTurn: true,
+        },
+      ],
+      latestAssistantProposal: "Should I create the issue with labels?",
+    };
+
+    const automod = new Automod({
+      resolveProvider: () => ({
+        modelId: "openai/gpt-5",
+        apiKey: "test-key",
+        baseUrl: "https://example.com",
+      }),
+      judge: async ({ userPrompt }) => {
+        if (userPrompt.includes('"pending:0"')) {
+          return JSON.stringify({
+            allow: true,
+            source: "pending:0",
+            retire_pending_id: null,
+            reason: "Owner replied yes to pending proposal.",
+          });
+        }
+        return JSON.stringify({
+          allow: false,
+          source: null,
+          retire_pending_id: null,
+          reason: "Write requires confirmation.",
+        });
+      },
+    });
+
+    const gate = new TrustGate({
+      scope: "main",
+      mcpManager: manager,
+      approvalStore,
+      automod,
+      getSnapshot: () => snapshot,
+    });
+    const tool = createMcpTool({ mcpManager: manager, trustGate: gate });
+
+    const first = await tool.execute(
+      {
+        action: "run_mcp",
+        server_id: "github",
+        tool_name: "create_issue",
+        arguments: {
+          title: "Bug",
+          repo: "ned",
+          meta: { priority: "high", area: "automod" },
+        },
+      },
+      testToolContext("c-order-1"),
+    );
+    expect(first.ok).toBe(false);
+    expect(first.needs_confirmation).toBe(true);
+    expect(getCallCount()).toBe(0);
+
+    snapshot = {
+      capturedAtUtc: new Date().toISOString(),
+      originSource: "turn",
+      ownerMessages: [
+        ...snapshot.ownerMessages,
+        {
+          key: "ref:m-yes",
+          at: new Date(Date.now() + 1000).toISOString(),
+          text: "yes",
+          isCurrentTurn: true,
+        },
+      ],
+    };
+
+    // Retry with identical values but different top-level and nested key order
+    const retry = await tool.execute(
+      {
+        action: "run_mcp",
+        server_id: "github",
+        tool_name: "create_issue",
+        arguments: {
+          meta: { area: "automod", priority: "high" },
+          repo: "ned",
+          title: "Bug",
+        },
+      },
+      testToolContext("c-order-2"),
+    );
+    expect(retry.ok).toBe(true);
+    expect(getCallCount()).toBe(1);
+
+    // Replaying the same confirmed message cannot execute a second time
+    const replay = await tool.execute(
+      {
+        action: "run_mcp",
+        server_id: "github",
+        tool_name: "create_issue",
+        arguments: {
+          title: "Bug",
+          repo: "ned",
+          meta: { priority: "high", area: "automod" },
+        },
+      },
+      testToolContext("c-order-3"),
+    );
+    expect(replay.ok).toBe(false);
+    expect(getCallCount()).toBe(1);
+  });
+
+  test("still fails closed when argument values change after 'yes'", async () => {
+    const home = await makeTempHome();
+    const { manager, getCallCount } = await createTestMcpManager(home);
+    const approvalStore = new ApprovalStore(home);
+
+    let snapshot: TrustGateSnapshot = {
+      capturedAtUtc: new Date().toISOString(),
+      originSource: "turn",
+      ownerMessages: [
+        {
+          key: "ref:m-req-2",
+          at: new Date(Date.now() - 1000).toISOString(),
+          text: "Check the repository",
+          isCurrentTurn: true,
+        },
+      ],
+    };
+
+    const automod = new Automod({
+      resolveProvider: () => ({
+        modelId: "openai/gpt-5",
+        apiKey: "test-key",
+        baseUrl: "https://example.com",
+      }),
+      judge: async ({ userPrompt }) => {
+        if (userPrompt.includes('"pending:0"')) {
+          return JSON.stringify({
+            allow: true,
+            source: "pending:0",
+            retire_pending_id: null,
+            reason: "Owner replied yes.",
+          });
+        }
+        return JSON.stringify({
+          allow: false,
+          source: null,
+          retire_pending_id: null,
+          reason: "Write requires confirmation.",
+        });
+      },
+    });
+
+    const gate = new TrustGate({
+      scope: "main",
+      mcpManager: manager,
+      approvalStore,
+      automod,
+      getSnapshot: () => snapshot,
+    });
+    const tool = createMcpTool({ mcpManager: manager, trustGate: gate });
+
+    const first = await tool.execute(
+      {
+        action: "run_mcp",
+        server_id: "github",
+        tool_name: "create_issue",
+        arguments: { title: "Bug", repo: "ned" },
+      },
+      testToolContext("c-mut-1"),
+    );
+    expect(first.ok).toBe(false);
+    expect(first.needs_confirmation).toBe(true);
+
+    snapshot = {
+      capturedAtUtc: new Date().toISOString(),
+      originSource: "turn",
+      ownerMessages: [
+        ...snapshot.ownerMessages,
+        {
+          key: "ref:m-yes-2",
+          at: new Date(Date.now() + 1000).toISOString(),
+          text: "yes",
+          isCurrentTurn: true,
+        },
+      ],
+    };
+
+    const mutated = await tool.execute(
+      {
+        action: "run_mcp",
+        server_id: "github",
+        tool_name: "create_issue",
+        arguments: { title: "Different Title", repo: "ned" },
+      },
+      testToolContext("c-mut-2"),
+    );
+    expect(mutated.ok).toBe(false);
+    expect(mutated.needs_confirmation).toBe(true);
+    expect(getCallCount()).toBe(0);
+  });
 });

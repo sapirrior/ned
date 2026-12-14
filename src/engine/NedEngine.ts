@@ -600,10 +600,16 @@ export class NedEngine implements TurnDispatcher {
       }
     }
 
+    const dedupedByKey = new Map<string, TrustMessageEntry>();
+    for (const entry of ownerMessages) {
+      dedupedByKey.delete(entry.key);
+      dedupedByKey.set(entry.key, entry);
+    }
+
     return {
       capturedAtUtc: new Date().toISOString(),
       originSource: this.running ? this.activeTurnOrigin : "turn",
-      ownerMessages: ownerMessages.slice(-20),
+      ownerMessages: Array.from(dedupedByKey.values()).slice(-20),
       ...((this.activeLatestAssistantText ?? lastAssistantText)
         ? {
             latestAssistantProposal:
