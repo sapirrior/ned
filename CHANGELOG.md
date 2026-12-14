@@ -4,6 +4,31 @@ All notable changes to Ned will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.14] - 2026-12-14
+
+Consolidated persistent personal memory into a single `<NED_HOME>/MEMORY.md` file, moved skill-selection policy and tool contracts into tool descriptions, and streamlined system and worker prompts.
+
+### Breaking Changes
+
+- **Unified `<NED_HOME>/MEMORY.md` Storage (`MemoryTool.ts`, `NedEngine.ts`, `PromptBuilder.ts`)**
+  - Replaced the three-file `memories/` layout (`SOUL.md`, `USER.md`, `MEMORY.md`) with a single `<NED_HOME>/MEMORY.md` file injected as `<memory chars="N/limit">`.
+  - Removed the `target` parameter from `memory` tool inputs/outputs, `readAllMemories()`, `ensureMemoryFiles()`, and `<persona>` / `<owner_profile>` / `<working_notes>` pre-turn XML tags.
+- **Removed `user_char_limit` & `NED_USER_CHAR_LIMIT` (`SettingsSchema.ts`, `SettingsStore.ts`, `Defaults.ts`)**
+  - Strict `settings.json` validation no longer accepts `user_char_limit`; `memory_char_limit` now defaults to `2500` (was `2200`).
+- **Removed `!soul` Command (`CommandHandler.ts`)**
+  - Removed the `!soul` chat command and updated `!context` and `!info` to report the single `MEMORY` character usage and limit.
+
+### Changed
+
+- **Skill-First Policy & Streamlined Prompts (`SkillTool.ts`, `SystemPrompt.ts`, `WorkerPrompt.ts`, `src/tools/*.ts`)**
+  - Moved the `<available_skills>`-first inspection contract, purpose-based matching, and `search_skills` / `list_skills` overflow fallback into `SkillTool`'s description.
+  - Simplified `SystemPrompt.ts` and `WorkerPrompt.ts` to global identity, reasoning discipline, continuity, trust boundaries, and worker isolation rules.
+  - Audited and aligned tool descriptions across `MemoryTool`, `HistoryTool`, `BrowserTool`, `WorkspaceTool`, `MediaTool`, `ArtifactTool`, `WorkerTool`, and `McpTool` with their actual schemas and limits.
+
+### Documentation
+
+- Updated built-in skills (`memory-and-history`, `task-management`, `worker-orchestration`), `README.md`, `docs/using-ned.md`, `docs/configuring-ned.md`, and `docs/why-ned.md` for `<NED_HOME>/MEMORY.md`, the `2500` default limit, and removal of `!soul`.
+
 ## [0.1.13] - 2026-12-14
 
 Fixed Automod / `TrustGate` approval matching when confirmed MCP calls are retried with reordered JSON keys, and deduplicated owner message snapshots.
