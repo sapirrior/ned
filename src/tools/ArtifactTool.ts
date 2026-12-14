@@ -60,9 +60,8 @@ export function createArtifactTool(
   return {
     name: "artifact",
     description:
-      "Send an existing workspace file to the owner as an attachment. " +
-      "Create or edit the file using workspace first, then pass its relative workspace_path here. " +
-      `Rejects missing files, directories, outside/symlink paths, and files over ${maxBytes} bytes.`,
+      "Send an existing workspace file to the owner as an attachment (does not create files—write or edit the file with workspace first, then pass its relative workspace_path). " +
+      `Supports an optional short caption. Rejects missing files, directories, outside/symlink paths, and files over ${maxBytes} bytes.`,
     inputSchema: artifactToolInputSchema,
 
     async execute(

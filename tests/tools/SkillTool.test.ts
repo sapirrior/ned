@@ -225,16 +225,20 @@ describe("SafePaths & SkillTool", () => {
     expect(catalogue.length).toBeLessThanOrEqual(1800);
 
     const preTurn = formatPreTurnContext(
-      { soul: "", user: "Owner", memory: "Notes" },
-      { userLimit: 1400, memoryLimit: 2200 },
+      "Owner notes",
+      2500,
       manySkills.slice(0, 2),
     );
+    expect(preTurn).toContain('<memory chars="11/2500">');
+    expect(preTurn).not.toContain("<persona>");
+    expect(preTurn).not.toContain("<owner_profile");
+    expect(preTurn).not.toContain("<working_notes");
     expect(preTurn).toContain("<available_skills>");
     expect(preTurn).toContain("skill-1 (user)");
 
     const workerPreTurn = formatWorkerPreTurnContext(manySkills.slice(0, 2));
     expect(workerPreTurn).toContain("Current UTC time:");
     expect(workerPreTurn).toContain("<available_skills>");
-    expect(workerPreTurn).not.toContain("<owner_profile");
+    expect(workerPreTurn).not.toContain("<memory");
   });
 });

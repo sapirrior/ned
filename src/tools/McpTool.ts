@@ -70,7 +70,9 @@ export function createMcpTool(
   return {
     name: "mcp",
     description:
-      "Discover and run configured Streamable HTTP MCP servers (`list_mcps`, `search_mcp`, `list_tools_mcp`, `run_mcp`). Remote MCP tools are NOT registered as top-level tools—always invoke them via `mcp` with `action: 'run_mcp'`, `server_id`, `tool_name`, and `arguments`. `run_mcp` is checked by Automod and may require owner confirmation.",
+      "Discover and run configured Streamable HTTP MCP servers ('list_mcps', 'search_mcp', 'list_tools_mcp', 'run_mcp'). " +
+      "Remote MCP tools are never registered as top-level tools—always invoke them via action 'run_mcp' with server_id, tool_name, and arguments. " +
+      "run_mcp is gated by TrustGate/Automod; if it returns needs_confirmation: true, stop, explain the exact action and target to the owner, wait for explicit confirmation, and retry that exact operation only.",
     inputSchema: mcpToolInputSchema,
     execute: async (
       args: McpToolInput,

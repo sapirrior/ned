@@ -193,7 +193,8 @@ export function createMediaTool(
   return {
     name: "media",
     description:
-      "Transcribe audio or image files stored in workspace/ using the configured multimodal media_model. Returns detailed transcription text only.",
+      "Transcribe an existing audio ('transcribe_audio') or image ('transcribe_image') file inside workspace/ (e.g. 'uploads/voice.ogg' or 'uploads/image.png') using the configured media_model. " +
+      `Enforces a ${maxBytes}-byte file limit and fails if media_model is unconfigured. Returns detailed transcription text only (plus media_type, bytes, model, attempts).`,
     inputSchema: mediaToolInputSchema,
     execute: async (
       args: MediaToolInput,

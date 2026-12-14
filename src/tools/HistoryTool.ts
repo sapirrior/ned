@@ -55,9 +55,9 @@ export function createHistoryTool(
   return {
     name: "history",
     description:
-      "Search or read past user and assistant messages from the conversation archive (read-only). " +
-      "Every message has a sequential index id. Use action 'search' with a query, " +
-      "or action 'read' with start_id/end_id/around_id (or omit ids for most recent messages).",
+      "Search or read past user and assistant messages from the read-only SQLite conversation archive. " +
+      "Every message has a sequential integer id. Use action 'search' with query (default limit 10, max 50) to find relevant ids, " +
+      "then action 'read' with around_id, start_id/end_id range, or omit ids for the most recent messages (default limit 20, max 50).",
     inputSchema: historyToolInputSchema,
 
     async execute(

@@ -51,7 +51,9 @@ export function createWorkerTool(
   return {
     name: "worker",
     description:
-      "Spawn and manage isolated background workers (`spawn`, `list`, `status`, `message`, `stop`, `delete`). Workers run asynchronously in their own persisted threads and report back via <worker_event>.",
+      "Spawn and manage isolated background workers ('spawn', 'list', 'status', 'message', 'stop', 'delete'). " +
+      "Delegate substantial multi-source research, large workspace/media processing, or parallel subtasks rather than quick direct lookups. " +
+      "Workers run asynchronously in isolated threads with safe local/research tools only (no mcp, browser, memory, task, worker, or artifact) and report back via <worker_event>.",
     inputSchema: workerToolInputSchema,
     execute: async (parameters: WorkerToolInput) => {
       const action = parameters.action;

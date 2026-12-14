@@ -220,7 +220,9 @@ export function createBrowserTool(
   return {
     name: "browser",
     description:
-      "Read-only ephemeral headless browser (main agent only) for JS-rendered public pages, search bars, and filters. No logins, credentials, or persistent cookies; terminates after 2 minutes idle or on 'terminate_session'.",
+      "Optional, main-agent-only, read-only ephemeral headless browser for JS-rendered public pages, client-side docs, and public search/filters when webFetch is insufficient. " +
+      "Actions: start_session, navigate, snapshot (returns @eN element refs), markdown (visible viewport by default; full_page: true for whole page), links, search, click, fill, select, press_key, scroll, wait, back, forward, reload, screenshot (saves PNG to workspace/uploads/), and terminate_session. " +
+      "Gated actions (start_session with url, navigate, click, fill, select, press_key) are checked by Automod; logins, passwords, OTPs, payments, persistent cookies, and state mutations are blocked. Session closes after 2 minutes idle or on terminate_session.",
     inputSchema: browserToolInputSchema,
     execute: async (
       args: BrowserToolInput,
