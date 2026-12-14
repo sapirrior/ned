@@ -4,6 +4,21 @@ All notable changes to Ned will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.10] - 2026-12-14
+
+Added a secure local-first HTTP + WebSocket API channel (`channels.api`) powered by `Bun.serve`, with single-session enforcement, localhost/reverse-proxy hardening, and zero-copy file streaming.
+
+### Added
+
+- **API & WebSocket Channel (`src/channels/api/`, `ChannelRegistry.ts`)**
+  - Added `ApiChannel` (`id: "api"`) supporting standalone operation or side-by-side operation with Discord and automatic last-used channel routing / offline fallback.
+  - Added `ApiConfig.ts` with strict Zod validation (`host`, `port`, `command_prefix`, `allowed_hosts`, `allowed_origins`, `max_file_bytes`) and env bootstrap requiring `NED_API_TOKEN` (>= 32 chars in env only).
+  - Added `ApiAuth.ts` enforcing constant-time SHA-256 `Authorization: Bearer` checks, `Host` DNS-rebinding validation, `Origin` + `Sec-Fetch-Site: cross-site` CSWSH/CSRF protection, per-IP rate limiting (`429`), null-byte rejection (`400`), and security response headers.
+  - Added `ApiProtocol.ts` and `ApiChannel.ts` with single-session `/ws` locking (`409 Conflict` on duplicate connection), `sendPings`/`idleTimeout`/`drain` backpressure handling, `client_message_id` deduplication, and concurrent `!command` execution while turns are active.
+  - Added `ApiFileStore.ts` for streamed inbound upload staging (`POST /uploads` in a `0o700` dir with `max_file_bytes` enforcement) and zero-copy `Bun.file()` outbound downloads (`GET /files/:fileId` with `Range` support, `sandbox` CSP, and `deleteAfterSend` cleanup).
+- **Documentation (`docs/ned-api.md`, `docs/configuring-ned.md`, `docs/using-ned.md`)**
+  - Added complete API channel reference, security model, WebSocket protocol, reverse-proxy TLS hosting guide, and Bun client example.
+
 ## [0.1.9] - 2026-12-13
 
 Last-used channel routing for proactive turns (`ChannelManager`) and expanded MCP/channel configuration documentation.
