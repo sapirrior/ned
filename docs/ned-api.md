@@ -105,6 +105,8 @@ Retrieve a lightweight runtime status snapshot for desktop/client UI indicators 
   "accepts_input": true,
   "client_connected": true,
   "model": "openai/gpt-5",
+  "media_model": "openai/gpt-4o-mini",
+  "automod_model": "openai/gpt-4o-mini",
   "effort": "medium",
   "turn_count": 4,
   "history_count": 12,

@@ -4,6 +4,15 @@ All notable changes to Ned will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.12] - 2026-12-14
+
+Extended the API channel status endpoint to expose the active media and automod models.
+
+### Changed
+
+- **API Status Snapshot (`ApiChannel.ts`, `ChannelHost.ts`, `ChannelContract.ts`, `docs/ned-api.md`)**
+  - Added `media_model` and `automod_model` fields to `ChannelStatusSnapshot`, `NedChannelHost.getStatus()`, and `GET /status` responses.
+
 ## [0.1.11] - 2026-12-14
 
 Added authenticated `GET /history` and `GET /status` endpoints to the API channel (`channels.api`) so desktop and external clients can load conversation history, catch up after reconnects, search via FTS5, and display live runtime status.
