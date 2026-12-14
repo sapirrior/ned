@@ -4,6 +4,16 @@ All notable changes to Ned will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.13] - 2026-12-14
+
+Fixed Automod / `TrustGate` approval matching when confirmed MCP calls are retried with reordered JSON keys, and deduplicated owner message snapshots.
+
+### Fixed
+
+- **Automod Confirmation Matching (`TrustGate.ts`, `NedEngine.ts`)**
+  - Added `canonicalJsonStringify()` so `TrustGate` hashes and compares tool arguments with sorted object keys regardless of property insertion order, while keeping value mutations fail-closed.
+  - Deduplicated `ownerMessages` by `key` in `NedEngine.getTrustGateSnapshot()` so identical `message_ref` entries are not included twice across history and live turn state.
+
 ## [0.1.12] - 2026-12-14
 
 Extended the API channel status endpoint to expose the active media and automod models.
