@@ -92,7 +92,7 @@ You can ask Ned in plain language to remind you about something later or run a r
 
 - **One-time tasks** run once at the scheduled UTC time and are removed once completed (if a run hits `maxSteps`, `lengthExceeded`, or `contentFilter` before finishing, it is paused with `last_error` instead of being deleted).
 - **Recurring tasks** run at least **30 minutes after the previous run finishes** (to prevent overlapping or catch-up bursts if Ned was offline).
-- When a task is due, it runs right in your **same main conversation** and replies on the **last-used channel** (whichever configured channel you most recently messaged or ran a command on, falling back to the first connected channel if offline or on fresh boot — currently Discord is the built-in channel).
+- When a task is due, it runs right in your **same main conversation** and replies on the **last-used channel** (whichever configured channel you most recently messaged or ran a command on, falling back to the first connected channel if offline or on fresh boot — e.g. Discord or the local API/WebSocket channel).
 - You can ask Ned to list, update, or cancel your scheduled tasks anytime.
 
 ---

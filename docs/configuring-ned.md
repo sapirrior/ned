@@ -2,7 +2,7 @@
 
 This guide explains how to set up **Ned** on your own machine, VPS, or cloud host, how environment variables and `settings.json` work, and how to back up or move your data.
 
-> **Supported channel:** Ned's core runtime is channel-agnostic, and **Discord (DMs)** is the currently supported channel adapter.
+> **Supported channels:** Ned's core runtime is channel-agnostic, with **Discord (DMs)** and an optional **local-first HTTP + WebSocket API (`api`)** built in.
 
 ---
 
@@ -113,6 +113,7 @@ Ned cleanly separates **secrets**, **first-run bootstrap**, and **ongoing settin
 ### Runtime Environment Variables (always read from OS env)
 
 - `NED_DISCORD_TOKEN` — your Discord bot token (Discord channel).
+- `NED_API_TOKEN` — Bearer token (minimum 32 characters) required when the API channel is enabled.
 - Provider API keys (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `NED_API_KEY`, etc.).
 - `NED_HOME_DIR` — optional path to Ned's data directory (defaults to `./.ned`).
 
@@ -134,6 +135,14 @@ Discord channel bootstrap variables (persisted under `channels.discord` when `ch
 
 - `NED_MASTER_DISCORD_ID` (required to enable the Discord channel -> `channels.discord.owner_id`)
 - `NED_COMMAND_PREFIX` (-> `channels.discord.command_prefix`, default `"!"`)
+
+API channel bootstrap variables (persisted under `channels.api` when `channels.api` is not yet in `settings.json`, triggered when `NED_API_ENABLED=true` or `NED_API_TOKEN` is set):
+
+- `NED_API_HOST` (-> `channels.api.host`, default `"127.0.0.1"`)
+- `NED_API_PORT` (-> `channels.api.port`, default `8787`)
+- `NED_API_ALLOWED_HOSTS` (-> `channels.api.allowed_hosts`, comma-separated hostnames for reverse-proxy / hosted domains)
+- `NED_API_ALLOWED_ORIGINS` (-> `channels.api.allowed_origins`, comma-separated browser origins)
+- `NED_COMMAND_PREFIX` (-> `channels.api.command_prefix`, default `"!"`)
 
 **Important:** Once `settings.json` exists, non-secret env vars **do not override** it on restart. To change settings later, either use chat commands (`!model`, `!mediamodel`, `!automodmodel`, `!effort`) or edit `settings.json` directly and restart Ned.
 
@@ -279,11 +288,26 @@ To connect Ned to external remote MCP servers, create `<NED_HOME>/mcp_config.jso
 
 Top-level object (strict): `{ "mcpServers": { "<serverId>": { ... } } }`.
 
-| Field | Type | Default | Description |
-| :--- | :--- | :--- | :--- |
-| `type` | `"streamable-http"` \| `"http"` | `"streamable-http"` | Transport type |
-| `url` | `string` (required) | — | Non-empty MCP endpoint URL (supports `$VAR` / `${VAR}`) |
-| `description` | `string` (max 500) | `""` | Short description shown when Ned lists MCP servers |
-| `headers` | `Record<string, string>` | `{}` | Optional HTTP headers (supports `$VAR` / `${VAR}` for tokens) |
-| `enabled` | `boolean` | `true` | Set to `false` to keep a server configured without loading it |
-| `timeout_ms` | `integer` (`500`–`300000`) | — | Optional per-request timeout in milliseconds |
+| Field         | Type                            | Default             | Description                                                   |
+| :------------ | :------------------------------ | :------------------ | :------------------------------------------------------------ |
+| `type`        | `"streamable-http"` \| `"http"` | `"streamable-http"` | Transport type                                                |
+| `url`         | `string` (required)             | —                   | Non-empty MCP endpoint URL (supports `$VAR` / `${VAR}`)       |
+| `description` | `string` (max 500)              | `""`                | Short description shown when Ned lists MCP servers            |
+| `headers`     | `Record<string, string>`        | `{}`                | Optional HTTP headers (supports `$VAR` / `${VAR}` for tokens) |
+| `enabled`     | `boolean`                       | `true`              | Set to `false` to keep a server configured without loading it |
+| `timeout_ms`  | `integer` (`500`–`300000`)      | —                   | Optional per-request timeout in milliseconds                  |
+
+---
+
+## 9. API & WebSocket Channel (`channels.api`)
+
+Ned includes an optional HTTP + WebSocket channel (`id: "api"`) powered by `Bun.serve` for desktop apps, CLIs, or external bridges. It can run standalone (without Discord) or alongside Discord.
+
+- **Auth:** Every HTTP request and `GET /ws` upgrade requires `Authorization: Bearer <NED_API_TOKEN>` (`NED_API_TOKEN` must be at least 32 characters in the environment and is never stored in `settings.json`).
+- **Single-session lock:** Only one active WebSocket connection is allowed at a time; a second simultaneous connection receives `409 Conflict`.
+- **Endpoints:**
+  - `GET /health` — returns `{ ok, channel_id, idle, accepts_input, client_connected }`.
+  - `GET /ws` — single-session WebSocket (`ping`/`pong`, `message`, `command`, `ack`, `turn_text`, `turn_file`, `turn_finished`, `command_reply`, `presence`, `error`).
+  - `POST /uploads` — streams an attachment into temporary staging (`max_file_bytes` cap) and returns `{ upload_id, name, mime_type, size_bytes }`.
+  - `GET /files/:fileId` — streams outbound files (with `Range` support).
+- **Hosting & Security:** Defaults to `127.0.0.1:8787` with `Host` (DNS-rebinding) and `Origin` / `Sec-Fetch-Site` (CSWSH) checks. When hosting behind a reverse proxy (Caddy/Nginx/Tailscale), add your domain to `channels.api.allowed_hosts` (or `NED_API_ALLOWED_HOSTS`) and always terminate TLS (`https://` / `wss://`) before exposing outside localhost.
