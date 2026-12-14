@@ -94,6 +94,8 @@ export interface ChannelStatusSnapshot {
   readonly idle: boolean;
   readonly acceptsInput: boolean;
   readonly model: string;
+  readonly mediaModel?: string;
+  readonly automodModel?: string;
   readonly effort: string;
   readonly turnCount: number;
   readonly historyCount: number;

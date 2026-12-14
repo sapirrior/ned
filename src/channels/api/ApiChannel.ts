@@ -276,6 +276,8 @@ export class ApiChannel implements ChannelAdapter {
         accepts_input: snapshot.acceptsInput,
         client_connected: clientConnected,
         model: snapshot.model,
+        media_model: snapshot.mediaModel ?? null,
+        automod_model: snapshot.automodModel ?? null,
         effort: snapshot.effort,
         turn_count: snapshot.turnCount,
         history_count: snapshot.historyCount,

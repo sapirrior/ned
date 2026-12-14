@@ -162,6 +162,8 @@ export class NedChannelHost implements ChannelHost {
       idle: this.isIdle(),
       acceptsInput: this.acceptsOwnerInput(),
       model: status.model,
+      mediaModel: this.coordinator.mediaModel,
+      automodModel: this.coordinator.automodModel,
       effort: status.effort,
       turnCount: status.turnCount,
       historyCount: status.historyCount,
