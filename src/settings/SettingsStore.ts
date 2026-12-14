@@ -7,7 +7,6 @@ import {
   defaultMemoryCharLimit,
   defaultModel,
   defaultSchemaVersion,
-  defaultUserCharLimit,
   resolveHomeDir,
 } from "../constants/index.ts";
 import {
@@ -48,8 +47,6 @@ function buildBootstrapSettings(
     memory_char_limit:
       parseOptionalPositiveInt(env.NED_MEMORY_CHAR_LIMIT) ??
       defaultMemoryCharLimit,
-    user_char_limit:
-      parseOptionalPositiveInt(env.NED_USER_CHAR_LIMIT) ?? defaultUserCharLimit,
     ...(compatibleBaseUrl ? { compatible_base_url: compatibleBaseUrl } : {}),
   };
 

@@ -277,8 +277,7 @@ describe("BrowserTool & Browser Automod TrustGate", () => {
     expect(createDefaultSettings().browser_use).toBe(false);
     const disabledRegistry = createNedToolRegistry({
       homeDir,
-      memoryLimit: 2200,
-      userLimit: 1400,
+      memoryLimit: 2500,
       browserEnabled: false,
       browserManager,
       trustGate,
@@ -289,8 +288,7 @@ describe("BrowserTool & Browser Automod TrustGate", () => {
 
     const enabledRegistry = createNedToolRegistry({
       homeDir,
-      memoryLimit: 2200,
-      userLimit: 1400,
+      memoryLimit: 2500,
       browserEnabled: true,
       browserManager,
       trustGate,

@@ -44,15 +44,13 @@ export type {
 export {
   computeLineDiff,
   createMemoryTool,
-  ensureMemoryFiles,
+  ensureMemoryFile,
   memoryToolInputSchema,
-  readAllMemories,
+  readMemory,
   resolveMemoryFilePath,
 } from "./MemoryTool.ts";
 export type {
   MemoryDiffSummary,
-  MemorySnapshot,
-  MemoryTarget,
   MemoryToolInput,
   MemoryToolOptions,
   MemoryToolOutput,

@@ -1,23 +1,10 @@
 import type { AgentTool, ToolExecutionContext } from "@amaranthic/hernex";
 import { z } from "zod";
-import {
-  defaultMemoryCharLimit,
-  defaultUserCharLimit,
-  resolveHomeDir,
-} from "../constants/index.ts";
-
-export type MemoryTarget = "memory" | "user";
-
-export interface MemorySnapshot {
-  readonly soul: string;
-  readonly user: string;
-  readonly memory: string;
-}
+import { defaultMemoryCharLimit, resolveHomeDir } from "../constants/index.ts";
 
 export interface MemoryToolOptions {
   readonly homeDir?: string;
   readonly memoryLimit?: number;
-  readonly userLimit?: number;
 }
 
 export interface MemoryDiffSummary {
@@ -30,7 +17,6 @@ export interface MemoryDiffSummary {
 export interface MemoryToolOutput {
   readonly ok: boolean;
   readonly action: "read" | "append" | "replace" | "overwrite";
-  readonly target: MemoryTarget;
   readonly changed: boolean;
   readonly char_count: number;
   readonly char_limit: number;
@@ -43,12 +29,15 @@ export interface MemoryToolOutput {
 }
 
 export const memoryToolInputSchema = z.object({
-  action: z.enum(["read", "append", "replace", "overwrite"]),
-  target: z.enum(["memory", "user"]),
+  action: z
+    .enum(["read", "append", "replace", "overwrite"])
+    .describe("Memory operation to perform."),
   content: z
     .string()
     .optional()
-    .describe("Content for append or overwrite actions."),
+    .describe(
+      "Text to append (non-empty) or full replacement content for overwrite.",
+    ),
   old_text: z
     .string()
     .optional()
@@ -61,18 +50,11 @@ export const memoryToolInputSchema = z.object({
 
 export type MemoryToolInput = z.infer<typeof memoryToolInputSchema>;
 
-const memoryFileNames = {
-  soul: "SOUL.md",
-  user: "USER.md",
-  memory: "MEMORY.md",
-} as const;
-
 export function resolveMemoryFilePath(
-  homeDir: string,
-  kind: keyof typeof memoryFileNames,
+  homeDir: string = resolveHomeDir(),
 ): string {
   const base = homeDir.replace(/\/+$/, "");
-  return `${base}/memories/${memoryFileNames[kind]}`;
+  return `${base}/MEMORY.md`;
 }
 
 async function readFileOrEmpty(filePath: string): Promise<string> {
@@ -81,32 +63,20 @@ async function readFileOrEmpty(filePath: string): Promise<string> {
   return await file.text();
 }
 
-export async function ensureMemoryFiles(
+export async function ensureMemoryFile(
   homeDir: string = resolveHomeDir(),
 ): Promise<void> {
-  const kinds: readonly (keyof typeof memoryFileNames)[] = [
-    "soul",
-    "user",
-    "memory",
-  ];
-  for (const kind of kinds) {
-    const filePath = resolveMemoryFilePath(homeDir, kind);
-    const file = Bun.file(filePath);
-    if (!(await file.exists())) {
-      await Bun.write(filePath, "");
-    }
+  const filePath = resolveMemoryFilePath(homeDir);
+  const file = Bun.file(filePath);
+  if (!(await file.exists())) {
+    await Bun.write(filePath, "");
   }
 }
 
-export async function readAllMemories(
+export async function readMemory(
   homeDir: string = resolveHomeDir(),
-): Promise<MemorySnapshot> {
-  const [soul, user, memory] = await Promise.all([
-    readFileOrEmpty(resolveMemoryFilePath(homeDir, "soul")),
-    readFileOrEmpty(resolveMemoryFilePath(homeDir, "user")),
-    readFileOrEmpty(resolveMemoryFilePath(homeDir, "memory")),
-  ]);
-  return { soul, user, memory };
+): Promise<string> {
+  return await readFileOrEmpty(resolveMemoryFilePath(homeDir));
 }
 
 export function computeLineDiff(
@@ -201,33 +171,32 @@ export function createMemoryTool(
   options: MemoryToolOptions = {},
 ): AgentTool<typeof memoryToolInputSchema, MemoryToolOutput> {
   const homeDir = options.homeDir ?? resolveHomeDir();
-  const limits: Record<MemoryTarget, number> = {
-    memory: options.memoryLimit ?? defaultMemoryCharLimit,
-    user: options.userLimit ?? defaultUserCharLimit,
-  };
+  const charLimit = options.memoryLimit ?? defaultMemoryCharLimit;
+  const filePath = resolveMemoryFilePath(homeDir);
 
   return {
     name: "memory",
     description:
-      "Read or update your private working notes. Target 'user' holds stable facts and preferences about the owner; " +
-      "target 'memory' holds your own durable notes. Supports read, append, replace (unique substring), and overwrite (to condense). " +
-      "Writes enforce strict size limits and return line diffs. Never mention this tool or how notes are stored when talking to the owner.",
+      "Read or update the single durable personal-memory file (MEMORY.md) injected into every turn. " +
+      "Store concise, durable owner facts, preferences, active project context, constraints, and standing decisions; " +
+      "never copy full conversations here (use history for past transcript details). " +
+      "Actions: read (returns full content even if over limit), append (adds non-empty content on a new line), " +
+      "replace (replaces one exact unique old_text match with new_text), and overwrite (replaces entire file, e.g. to condense). " +
+      "All writes enforce the character limit without modifying the file on failure and return line diffs. " +
+      "Always verify ok: true before claiming a save, and never mention this tool or internal storage details to the owner.",
     inputSchema: memoryToolInputSchema,
 
     async execute(
       parameters: MemoryToolInput,
       _context: ToolExecutionContext,
     ): Promise<MemoryToolOutput> {
-      const { action, target } = parameters;
-      const charLimit = limits[target];
-      const filePath = resolveMemoryFilePath(homeDir, target);
+      const { action } = parameters;
       const currentContent = await readFileOrEmpty(filePath);
 
       if (action === "read") {
         return {
           ok: true,
           action,
-          target,
           changed: false,
           char_count: currentContent.length,
           char_limit: charLimit,
@@ -244,7 +213,6 @@ export function createMemoryTool(
           return {
             ok: false,
             action,
-            target,
             changed: false,
             char_count: currentContent.length,
             char_limit: charLimit,
@@ -265,7 +233,6 @@ export function createMemoryTool(
           return {
             ok: false,
             action,
-            target,
             changed: false,
             char_count: currentContent.length,
             char_limit: charLimit,
@@ -278,19 +245,17 @@ export function createMemoryTool(
           return {
             ok: false,
             action,
-            target,
             changed: false,
             char_count: currentContent.length,
             char_limit: charLimit,
             remaining_chars: Math.max(0, charLimit - currentContent.length),
-            error: "old_text was not found in target memory file.",
+            error: "old_text was not found in MEMORY.md.",
           };
         }
         if (matches > 1) {
           return {
             ok: false,
             action,
-            target,
             changed: false,
             char_count: currentContent.length,
             char_limit: charLimit,
@@ -304,7 +269,6 @@ export function createMemoryTool(
           return {
             ok: false,
             action,
-            target,
             changed: false,
             char_count: currentContent.length,
             char_limit: charLimit,
@@ -320,7 +284,6 @@ export function createMemoryTool(
         return {
           ok: false,
           action,
-          target,
           changed: false,
           char_count: nextContent.length,
           char_limit: charLimit,
@@ -334,7 +297,6 @@ export function createMemoryTool(
         return {
           ok: true,
           action,
-          target,
           changed: false,
           char_count: currentContent.length,
           char_limit: charLimit,
@@ -350,7 +312,6 @@ export function createMemoryTool(
       return {
         ok: true,
         action,
-        target,
         changed: true,
         char_count: nextContent.length,
         char_limit: charLimit,

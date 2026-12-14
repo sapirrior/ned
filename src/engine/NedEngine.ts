@@ -25,7 +25,6 @@ import {
   defaultMediaModel,
   defaultMemoryCharLimit,
   defaultModel,
-  defaultUserCharLimit,
   defaultWorkspaceMaxReadBytes,
   defaultWorkspaceMaxUploadBytes,
   defaultWorkspaceMaxWriteBytes,
@@ -61,10 +60,10 @@ import {
 } from "../settings/index.ts";
 import type { TaskRecord, TaskStore } from "../tasks/index.ts";
 import {
-  ensureMemoryFiles,
+  ensureMemoryFile,
   ensureUserSkillsDir,
   listSkillSummaries,
-  readAllMemories,
+  readMemory,
   type ResolvedMediaProvider,
 } from "../tools/index.ts";
 import { WorkspaceService } from "../workspace/index.ts";
@@ -86,7 +85,6 @@ export interface NedEngineOptions {
   readonly automodModel?: string;
   readonly effort?: AgentReasoningLevel;
   readonly memoryLimit?: number;
-  readonly userLimit?: number;
   readonly maxSteps?: number;
   readonly providerConfig?: ProviderConfigMap;
   readonly baseInstructions?: string;
@@ -153,9 +151,6 @@ export interface NedContextInfo {
   readonly historyCount: number;
   readonly activeTasks: number;
   readonly maxTasks: number;
-  readonly soulChars: number;
-  readonly userChars: number;
-  readonly userLimit: number;
   readonly memoryChars: number;
   readonly memoryLimit: number;
   readonly homeDir: string;
@@ -219,7 +214,6 @@ export class NedEngine implements TurnDispatcher {
   private engine: AgentEngine;
   private readonly homeDir: string;
   private readonly memoryLimit: number;
-  private readonly userLimit: number;
   private readonly maxSteps: number | undefined;
   private readonly baseInstructions: string;
   private readonly providerConfig: ProviderConfigMap | undefined;
@@ -263,8 +257,6 @@ export class NedEngine implements TurnDispatcher {
       options.memoryLimit ??
       persisted?.memory_char_limit ??
       defaultMemoryCharLimit;
-    this.userLimit =
-      options.userLimit ?? persisted?.user_char_limit ?? defaultUserCharLimit;
     this.maxSteps = options.maxSteps;
     this.baseInstructions = options.baseInstructions ?? buildSystemPrompt();
     this.providerConfig = options.providerConfig;
@@ -314,7 +306,6 @@ export class NedEngine implements TurnDispatcher {
       {
         homeDir: this.homeDir,
         memoryLimit: this.memoryLimit,
-        userLimit: this.userLimit,
         maxReadBytes: persisted?.workspace_max_read_bytes,
         maxUploadBytes: persisted?.workspace_max_upload_bytes,
         minimumTaskIntervalMinutes: persisted?.task_minimum_interval_minutes,
@@ -379,17 +370,14 @@ export class NedEngine implements TurnDispatcher {
         hooks: {
           onAuthorizeTool: async () => ({ decision: "allow" }),
           onBeforeTurn: async () => {
-            const [snapshot, skills] = await Promise.all([
-              readAllMemories(this.homeDir),
+            const [memory, skills] = await Promise.all([
+              readMemory(this.homeDir),
               listSkillSummaries({ homeDir: this.homeDir }).catch(() => []),
             ]);
             return {
               injectedInstructions: formatPreTurnContext(
-                snapshot,
-                {
-                  userLimit: this.userLimit,
-                  memoryLimit: this.memoryLimit,
-                },
+                memory,
+                this.memoryLimit,
                 skills,
               ),
             };
@@ -674,9 +662,9 @@ export class NedEngine implements TurnDispatcher {
   }
 
   async getContextInfo(): Promise<NedContextInfo> {
-    const [threadMeta, memories, contextLimit] = await Promise.all([
+    const [threadMeta, memory, contextLimit] = await Promise.all([
       this.threads.getThread(mainThreadId),
-      readAllMemories(this.homeDir),
+      readMemory(this.homeDir),
       findModelContextLimit(this.currentModel, { homeDir: this.homeDir }).catch(
         () => null,
       ),
@@ -721,10 +709,7 @@ export class NedEngine implements TurnDispatcher {
       activeTasks: this.taskStore?.list().length ?? 0,
       maxTasks:
         this.taskStore?.limit ?? persisted?.max_tasks ?? defaultMaxTasks,
-      soulChars: memories.soul.length,
-      userChars: memories.user.length,
-      userLimit: this.userLimit,
-      memoryChars: memories.memory.length,
+      memoryChars: memory.length,
       memoryLimit: this.memoryLimit,
       homeDir: this.homeDir,
       maxArchiveBytes:
@@ -1081,7 +1066,7 @@ export async function createNedEngine(
   options: NedEngineOptions = {},
 ): Promise<NedEngine> {
   const homeDir = options.homeDir ?? resolveHomeDir();
-  await ensureMemoryFiles(homeDir);
+  await ensureMemoryFile(homeDir);
   await ensureUserSkillsDir(homeDir);
 
   const store = options.historyStore ?? (await createHistoryStore({ homeDir }));

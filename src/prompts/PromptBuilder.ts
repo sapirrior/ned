@@ -1,5 +1,5 @@
 import type { PendingContextItem } from "../engine/index.ts";
-import type { MemorySnapshot, SkillSummary } from "../tools/index.ts";
+import type { SkillSummary } from "../tools/index.ts";
 
 const maxSkillCatalogueChars = 1600;
 const maxSkillDescChars = 160;
@@ -49,24 +49,15 @@ export function formatSkillCatalogue(skills: readonly SkillSummary[]): string {
 }
 
 export function formatPreTurnContext(
-  snapshot: MemorySnapshot,
-  limits: { readonly userLimit: number; readonly memoryLimit: number },
+  memory: string,
+  memoryLimit: number,
   skills: readonly SkillSummary[] = [],
   now: Date = new Date(),
 ): string {
-  const sections: string[] = [`Current UTC time: ${now.toISOString()}`];
-
-  if (snapshot.soul.trim()) {
-    sections.push(`<persona>\n${snapshot.soul.trim()}\n</persona>`);
-  }
-
-  sections.push(
-    `<owner_profile chars="${snapshot.user.length}/${limits.userLimit}">\n${snapshot.user.trim() || "(empty)"}\n</owner_profile>`,
-  );
-
-  sections.push(
-    `<working_notes chars="${snapshot.memory.length}/${limits.memoryLimit}">\n${snapshot.memory.trim() || "(empty)"}\n</working_notes>`,
-  );
+  const sections: string[] = [
+    `Current UTC time: ${now.toISOString()}`,
+    `<memory chars="${memory.length}/${memoryLimit}">\n${memory.trim() || "(empty)"}\n</memory>`,
+  ];
 
   const catalogue = formatSkillCatalogue(skills);
   if (catalogue) {

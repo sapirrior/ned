@@ -18,7 +18,6 @@ export {
   defaultTaskPollIntervalMs,
   defaultToolOutputMaxChars,
   defaultToolOutputPreviewChars,
-  defaultUserCharLimit,
   defaultWorkerMaxSteps,
   defaultWorkspaceMaxReadBytes,
   defaultWorkspaceMaxUploadBytes,

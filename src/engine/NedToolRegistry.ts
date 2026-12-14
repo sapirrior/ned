@@ -40,7 +40,6 @@ import { UploadService, type WorkspaceService } from "../workspace/index.ts";
 export interface NedToolContext {
   readonly homeDir: string;
   readonly memoryLimit: number;
-  readonly userLimit: number;
   readonly maxReadBytes?: number;
   readonly maxUploadBytes?: number;
   readonly minimumTaskIntervalMinutes?: number;
@@ -79,7 +78,6 @@ const coreToolProviders: readonly NedToolProvider[] = [
     createMemoryTool({
       homeDir: ctx.homeDir,
       memoryLimit: ctx.memoryLimit,
-      userLimit: ctx.userLimit,
     }),
   ],
   (ctx) => (ctx.historyStore ? [createHistoryTool(ctx.historyStore)] : []),

@@ -10,7 +10,6 @@ import type {
 } from "../contracts/index.ts";
 import type { TurnDispatcher } from "../engine/index.ts";
 import { isValidEffort } from "../settings/index.ts";
-import { readAllMemories, resolveMemoryFilePath } from "../tools/index.ts";
 import { formatBytes, formatDuration, formatNumber } from "../utils/index.ts";
 
 function buildProgressBar(ratio: number, width = 12): string {
@@ -157,30 +156,6 @@ export async function runCommand(
     }
   }
 
-  if (name === "soul") {
-    const homeDir = engine.getHomeDir();
-    if (!arg) {
-      const memories = await readAllMemories(homeDir);
-      const soul = memories.soul;
-      if (!soul.trim()) {
-        return cardReply("SOUL.md", "(SOUL.md is empty)");
-      }
-      const footer =
-        soul.length > maxCardDescriptionChars
-          ? `Showing ${formatNumber(maxCardDescriptionChars - 3)} / ${formatNumber(soul.length)} chars`
-          : `${formatNumber(soul.length)} chars`;
-      return cardReply("SOUL.md", soul, { footer });
-    }
-
-    const soulPath = resolveMemoryFilePath(homeDir, "soul");
-    await Bun.write(soulPath, arg);
-    return cardReply(
-      "SOUL.md Updated",
-      `Updated \`SOUL.md\` (${formatNumber(arg.length)} chars).`,
-      { text: `Updated SOUL.md (${arg.length} chars).` },
-    );
-  }
-
   if (name === "model") {
     if (!arg) {
       return cardReply("Model", `Current model: \`${engine.model}\``);
@@ -287,7 +262,7 @@ export async function runCommand(
 
     const threadValue = `${formatNumber(info.turnCount)} turns • ${formatNumber(info.totalMessages)} msgs\n${formatNumber(info.userMessages)} user • ${formatNumber(info.assistantMessages)} assistant • ${formatNumber(info.toolCalls)} tools`;
     const tokensValue = `**${formatNumber(info.usage.totalTokens)}** total\n${formatNumber(info.usage.promptTokens)} in • ${formatNumber(info.usage.completionTokens)} out${reasoning}`;
-    const memoriesValue = `SOUL: ${formatNumber(info.soulChars)}\nUSER: ${formatNumber(info.userChars)}/${formatNumber(info.userLimit)}\nMEMORY: ${formatNumber(info.memoryChars)}/${formatNumber(info.memoryLimit)}`;
+    const memoryValue = `${formatNumber(info.memoryChars)} / ${formatNumber(info.memoryLimit)}`;
 
     const card: ReplyCard = {
       title: "Context",
@@ -295,7 +270,7 @@ export async function runCommand(
       fields: [
         { name: "Active Thread", value: threadValue, inline: true },
         { name: "Thread Tokens", value: tokensValue, inline: true },
-        { name: "Memories (chars)", value: memoriesValue, inline: true },
+        { name: "Memory (chars)", value: memoryValue, inline: true },
       ],
       footer: `Auto-compacts at 75% • History: ${formatNumber(info.historyCount)} entries`,
     };
@@ -305,7 +280,7 @@ export async function runCommand(
       `Context Window: ${windowSummary}`,
       `Active Thread: ${threadValue.replace("\n", " | ")}`,
       `Thread Tokens: ${tokensValue.replace("\n", " | ")}`,
-      `Memories (chars): ${memoriesValue.replaceAll("\n", " | ")}`,
+      `Memory (chars): ${memoryValue}`,
       card.footer ?? "",
     ].filter(Boolean);
 
@@ -342,7 +317,7 @@ export async function runCommand(
     }
     if (s) {
       settingsLines.push(
-        `Limits: USER ${formatNumber(s.user_char_limit)} • MEMORY ${formatNumber(s.memory_char_limit)} • Upload ${formatBytes(s.workspace_max_upload_bytes)}`,
+        `Limits: MEMORY ${formatNumber(s.memory_char_limit)} • Upload ${formatBytes(s.workspace_max_upload_bytes)}`,
       );
       settingsLines.push(
         `Scheduler: poll ${formatNumber(Math.round(s.task_poll_interval_ms / 1000))}s • min interval ${formatNumber(s.task_minimum_interval_minutes)}m`,
