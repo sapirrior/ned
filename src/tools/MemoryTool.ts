@@ -1,324 +1,106 @@
 import type { AgentTool, ToolExecutionContext } from "@amaranthic/hernex";
 import { z } from "zod";
-import { defaultMemoryCharLimit, resolveHomeDir } from "../constants/index.ts";
-
-export interface MemoryToolOptions {
-  readonly homeDir?: string;
-  readonly memoryLimit?: number;
-}
-
-export interface MemoryDiffSummary {
-  readonly changed: boolean;
-  readonly linesAdded: number;
-  readonly linesRemoved: number;
-  readonly diff: string;
-}
-
-export interface MemoryToolOutput {
-  readonly ok: boolean;
-  readonly action: "read" | "append" | "replace" | "overwrite";
-  readonly changed: boolean;
-  readonly char_count: number;
-  readonly char_limit: number;
-  readonly remaining_chars: number;
-  readonly content?: string;
-  readonly diff?: string;
-  readonly lines_added?: number;
-  readonly lines_removed?: number;
-  readonly error?: string;
-}
+import type {
+  MemoryMessage,
+  MemorySearchResult,
+  MemoryStore,
+} from "../memory/index.ts";
 
 export const memoryToolInputSchema = z.object({
-  action: z
-    .enum(["read", "append", "replace", "overwrite"])
-    .describe("Memory operation to perform."),
-  content: z
+  action: z.enum(["search", "read"]),
+  query: z
     .string()
     .optional()
-    .describe(
-      "Text to append (non-empty) or full replacement content for overwrite.",
-    ),
-  old_text: z
-    .string()
+    .describe("Keyword or phrase to search when action is search."),
+  start_id: z
+    .number()
+    .int()
+    .positive()
     .optional()
-    .describe("Exact unique substring to replace when action is replace."),
-  new_text: z
-    .string()
+    .describe("Starting message index number when action is read."),
+  end_id: z
+    .number()
+    .int()
+    .positive()
     .optional()
-    .describe("Replacement substring when action is replace."),
+    .describe("Ending message index number when action is read."),
+  around_id: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe("Center message index number to read surrounding context."),
+  limit: z
+    .number()
+    .int()
+    .positive()
+    .max(50)
+    .optional()
+    .describe("Maximum number of messages to return."),
 });
 
 export type MemoryToolInput = z.infer<typeof memoryToolInputSchema>;
 
-export function resolveMemoryFilePath(
-  homeDir: string = resolveHomeDir(),
-): string {
-  const base = homeDir.replace(/\/+$/, "");
-  return `${base}/MEMORY.md`;
+export interface MemoryToolOutput {
+  readonly ok: boolean;
+  readonly action: "search" | "read";
+  readonly total_messages: number;
+  readonly results: readonly (MemoryMessage | MemorySearchResult)[];
+  readonly error?: string;
 }
 
-async function readFileOrEmpty(filePath: string): Promise<string> {
-  const file = Bun.file(filePath);
-  if (!(await file.exists())) return "";
-  return await file.text();
-}
-
-export async function ensureMemoryFile(
-  homeDir: string = resolveHomeDir(),
-): Promise<void> {
-  const filePath = resolveMemoryFilePath(homeDir);
-  const file = Bun.file(filePath);
-  if (!(await file.exists())) {
-    await Bun.write(filePath, "");
-  }
-}
-
-export async function readMemory(
-  homeDir: string = resolveHomeDir(),
-): Promise<string> {
-  return await readFileOrEmpty(resolveMemoryFilePath(homeDir));
-}
-
-export function computeLineDiff(
-  before: string,
-  after: string,
-): MemoryDiffSummary {
-  if (before === after) {
-    return {
-      changed: false,
-      linesAdded: 0,
-      linesRemoved: 0,
-      diff: "",
-    };
-  }
-
-  const oldLines = before.length === 0 ? [] : before.split("\n");
-  const newLines = after.length === 0 ? [] : after.split("\n");
-  const m = oldLines.length;
-  const n = newLines.length;
-
-  const dp: number[][] = Array.from({ length: m + 1 }, () =>
-    Array<number>(n + 1).fill(0),
-  );
-
-  for (let i = m - 1; i >= 0; i--) {
-    const row = dp[i]!;
-    const nextRow = dp[i + 1]!;
-    for (let j = n - 1; j >= 0; j--) {
-      if (oldLines[i] === newLines[j]) {
-        row[j] = (nextRow[j + 1] ?? 0) + 1;
-      } else {
-        row[j] = Math.max(nextRow[j] ?? 0, row[j + 1] ?? 0);
-      }
-    }
-  }
-
-  const diffLines: string[] = [];
-  let linesAdded = 0;
-  let linesRemoved = 0;
-  let i = 0;
-  let j = 0;
-
-  while (i < m && j < n) {
-    if (oldLines[i] === newLines[j]) {
-      diffLines.push(`  ${oldLines[i]}`);
-      i++;
-      j++;
-    } else if ((dp[i + 1]?.[j] ?? 0) >= (dp[i]?.[j + 1] ?? 0)) {
-      diffLines.push(`- ${oldLines[i]}`);
-      linesRemoved++;
-      i++;
-    } else {
-      diffLines.push(`+ ${newLines[j]}`);
-      linesAdded++;
-      j++;
-    }
-  }
-
-  while (i < m) {
-    diffLines.push(`- ${oldLines[i]}`);
-    linesRemoved++;
-    i++;
-  }
-
-  while (j < n) {
-    diffLines.push(`+ ${newLines[j]}`);
-    linesAdded++;
-    j++;
-  }
-
-  return {
-    changed: true,
-    linesAdded,
-    linesRemoved,
-    diff: diffLines.join("\n"),
-  };
-}
-
-function countOccurrences(haystack: string, needle: string): number {
-  let count = 0;
-  let idx = 0;
-  while (true) {
-    const found = haystack.indexOf(needle, idx);
-    if (found === -1) break;
-    count++;
-    idx = found + needle.length;
-  }
-  return count;
-}
-
+/**
+ * Read-only SQLite FTS5 memory tool backed by `memory.db`.
+ */
 export function createMemoryTool(
-  options: MemoryToolOptions = {},
+  store: MemoryStore,
 ): AgentTool<typeof memoryToolInputSchema, MemoryToolOutput> {
-  const homeDir = options.homeDir ?? resolveHomeDir();
-  const charLimit = options.memoryLimit ?? defaultMemoryCharLimit;
-  const filePath = resolveMemoryFilePath(homeDir);
-
   return {
     name: "memory",
     description:
-      "Read or update the single durable personal-memory file (MEMORY.md) injected into every turn. " +
-      "Store concise, durable owner facts, preferences, active project context, constraints, and standing decisions; " +
-      "never copy full conversations here (use history for past transcript details). " +
-      "Actions: read (returns full content even if over limit), append (adds non-empty content on a new line), " +
-      "replace (replaces one exact unique old_text match with new_text), and overwrite (replaces entire file, e.g. to condense). " +
-      "All writes enforce the character limit without modifying the file on failure and return line diffs. " +
-      "Always verify ok: true before claiming a save, and never mention this tool or internal storage details to the owner.",
+      "Search or read past user and assistant messages from the read-only SQLite memory archive (memory.db). " +
+      "Every message has a sequential integer id. Use action 'search' with query (default limit 10, max 50) to find relevant ids, " +
+      "then action 'read' with around_id, start_id/end_id range, or omit ids for the most recent messages (default limit 20, max 50).",
     inputSchema: memoryToolInputSchema,
 
     async execute(
       parameters: MemoryToolInput,
       _context: ToolExecutionContext,
     ): Promise<MemoryToolOutput> {
-      const { action } = parameters;
-      const currentContent = await readFileOrEmpty(filePath);
+      const totalMessages = store.count();
 
-      if (action === "read") {
+      if (parameters.action === "search") {
+        const query = parameters.query?.trim() ?? "";
+        if (!query) {
+          return {
+            ok: false,
+            action: "search",
+            total_messages: totalMessages,
+            results: [],
+            error: "search requires a non-empty query.",
+          };
+        }
+        const results = store.search(query, parameters.limit ?? 10);
         return {
           ok: true,
-          action,
-          changed: false,
-          char_count: currentContent.length,
-          char_limit: charLimit,
-          remaining_chars: Math.max(0, charLimit - currentContent.length),
-          content: currentContent,
+          action: "search",
+          total_messages: totalMessages,
+          results,
         };
       }
 
-      let nextContent: string;
-
-      if (action === "append") {
-        const addition = parameters.content ?? "";
-        if (!addition) {
-          return {
-            ok: false,
-            action,
-            changed: false,
-            char_count: currentContent.length,
-            char_limit: charLimit,
-            remaining_chars: Math.max(0, charLimit - currentContent.length),
-            error: "append requires non-empty content.",
-          };
-        }
-        nextContent =
-          currentContent.length === 0
-            ? addition
-            : currentContent.endsWith("\n")
-              ? `${currentContent}${addition}`
-              : `${currentContent}\n${addition}`;
-      } else if (action === "replace") {
-        const oldText = parameters.old_text ?? "";
-        const newText = parameters.new_text ?? "";
-        if (!oldText) {
-          return {
-            ok: false,
-            action,
-            changed: false,
-            char_count: currentContent.length,
-            char_limit: charLimit,
-            remaining_chars: Math.max(0, charLimit - currentContent.length),
-            error: "replace requires non-empty old_text.",
-          };
-        }
-        const matches = countOccurrences(currentContent, oldText);
-        if (matches === 0) {
-          return {
-            ok: false,
-            action,
-            changed: false,
-            char_count: currentContent.length,
-            char_limit: charLimit,
-            remaining_chars: Math.max(0, charLimit - currentContent.length),
-            error: "old_text was not found in MEMORY.md.",
-          };
-        }
-        if (matches > 1) {
-          return {
-            ok: false,
-            action,
-            changed: false,
-            char_count: currentContent.length,
-            char_limit: charLimit,
-            remaining_chars: Math.max(0, charLimit - currentContent.length),
-            error: `old_text matched ${matches} times; provide more context so it matches uniquely.`,
-          };
-        }
-        nextContent = currentContent.replace(oldText, () => newText);
-      } else {
-        if (parameters.content === undefined) {
-          return {
-            ok: false,
-            action,
-            changed: false,
-            char_count: currentContent.length,
-            char_limit: charLimit,
-            remaining_chars: Math.max(0, charLimit - currentContent.length),
-            error: "overwrite requires content.",
-          };
-        }
-        nextContent = parameters.content;
-      }
-
-      if (nextContent.length > charLimit) {
-        const overBy = nextContent.length - charLimit;
-        return {
-          ok: false,
-          action,
-          changed: false,
-          char_count: nextContent.length,
-          char_limit: charLimit,
-          remaining_chars: 0,
-          error: `Character limit exceeded (${nextContent.length}/${charLimit}, over by ${overBy} chars). Shorten or compact before writing.`,
-        };
-      }
-
-      const diffResult = computeLineDiff(currentContent, nextContent);
-      if (!diffResult.changed) {
-        return {
-          ok: true,
-          action,
-          changed: false,
-          char_count: currentContent.length,
-          char_limit: charLimit,
-          remaining_chars: charLimit - currentContent.length,
-          diff: "",
-          lines_added: 0,
-          lines_removed: 0,
-        };
-      }
-
-      await Bun.write(filePath, nextContent);
+      const results = store.readRange({
+        startId: parameters.start_id,
+        endId: parameters.end_id,
+        aroundId: parameters.around_id,
+        limit: parameters.limit ?? 20,
+      });
 
       return {
         ok: true,
-        action,
-        changed: true,
-        char_count: nextContent.length,
-        char_limit: charLimit,
-        remaining_chars: charLimit - nextContent.length,
-        diff: diffResult.diff,
-        lines_added: diffResult.linesAdded,
-        lines_removed: diffResult.linesRemoved,
+        action: "read",
+        total_messages: totalMessages,
+        results,
       };
     },
   };

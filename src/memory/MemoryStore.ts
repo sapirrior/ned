@@ -1,57 +1,57 @@
 import { Database } from "bun:sqlite";
 import { resolveHomeDir } from "../constants/index.ts";
 
-export type HistoryRole = "user" | "assistant" | "tool_call" | "tool_result";
-export type HistorySource = "turn" | "tool_context" | "task" | "worker";
+export type MemoryRole = "user" | "assistant" | "tool_call" | "tool_result";
+export type MemorySource = "turn" | "tool_context";
 
-export interface HistoryEntryInput {
-  readonly role: HistoryRole;
+export interface MemoryEntryInput {
+  readonly role: MemoryRole;
   readonly content: string;
   readonly messageRef?: string | null;
-  readonly source?: HistorySource;
+  readonly source?: MemorySource;
 }
 
-export interface HistoryMessage {
+export interface MemoryMessage {
   readonly id: number;
-  readonly role: HistoryRole;
+  readonly role: MemoryRole;
   readonly content: string;
   readonly message_ref: string | null;
-  readonly source: HistorySource;
+  readonly source: MemorySource;
   readonly created_at: string;
 }
 
-export interface HistorySearchResult extends HistoryMessage {
+export interface MemorySearchResult extends MemoryMessage {
   readonly snippet: string;
 }
 
-export interface HistoryReadOptions {
+export interface MemoryReadOptions {
   readonly startId?: number;
   readonly endId?: number;
   readonly aroundId?: number;
   readonly limit?: number;
 }
 
-export interface HistoryQueryOptions {
-  readonly roles?: readonly HistoryRole[];
+export interface MemoryQueryOptions {
+  readonly roles?: readonly MemoryRole[];
   readonly beforeId?: number;
   readonly afterId?: number;
   readonly query?: string;
   readonly limit?: number;
 }
 
-export interface HistoryQueryResult {
-  readonly messages: readonly HistoryMessage[];
+export interface MemoryQueryResult {
+  readonly messages: readonly MemoryMessage[];
   readonly hasMore: boolean;
 }
 
-export interface HistoryStoreOptions {
+export interface MemoryStoreOptions {
   readonly homeDir?: string;
   readonly dbPath?: string;
 }
 
-export function resolveHistoryDbPath(homeDir: string): string {
+export function resolveMemoryDbPath(homeDir: string): string {
   const base = homeDir.replace(/\/+$/, "");
-  return `${base}/history.db`;
+  return `${base}/memory.db`;
 }
 
 function sanitizeFtsQuery(raw: string): string {
@@ -63,7 +63,10 @@ function sanitizeFtsQuery(raw: string): string {
   return tokens.map((t) => `"${t}"`).join(" ");
 }
 
-export class HistoryStore {
+/**
+ * SQLite + FTS5 persistent store for conversation memory (`memory.db`).
+ */
+export class MemoryStore {
   private readonly db: Database;
 
   constructor(dbPath: string) {
@@ -80,7 +83,7 @@ export class HistoryStore {
         role TEXT NOT NULL CHECK(role IN ('user', 'assistant', 'tool_call', 'tool_result')),
         content TEXT NOT NULL,
         message_ref TEXT,
-        source TEXT NOT NULL DEFAULT 'turn' CHECK(source IN ('turn', 'tool_context', 'task', 'worker')),
+        source TEXT NOT NULL DEFAULT 'turn' CHECK(source IN ('turn', 'tool_context')),
         created_at TEXT NOT NULL
       );
     `);
@@ -113,7 +116,7 @@ export class HistoryStore {
     `);
 
     this.db.run(`
-      CREATE TABLE IF NOT EXISTS history_meta (
+      CREATE TABLE IF NOT EXISTS memory_meta (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
       );
@@ -123,7 +126,7 @@ export class HistoryStore {
   getAuthResetMinId(): number {
     const row = this.db
       .query<{ value: string }, []>(
-        "SELECT value FROM history_meta WHERE key = 'auth_reset_min_id';",
+        "SELECT value FROM memory_meta WHERE key = 'auth_reset_min_id';",
       )
       .get();
     if (!row) return 0;
@@ -142,7 +145,7 @@ export class HistoryStore {
       this.db
         .query<unknown, [string]>(
           `
-          INSERT INTO history_meta (key, value)
+          INSERT INTO memory_meta (key, value)
           VALUES ('auth_reset_min_id', ?)
           ON CONFLICT(key) DO UPDATE SET value = excluded.value;
         `,
@@ -154,21 +157,21 @@ export class HistoryStore {
   }
 
   appendMessage(
-    role: HistoryRole,
+    role: MemoryRole,
     content: string,
     messageRef: string | null = null,
-    source: HistorySource = "turn",
-  ): HistoryMessage {
+    source: MemorySource = "turn",
+  ): MemoryMessage {
     const createdAt = new Date().toISOString();
     const stmt = this.db.query<
       { id: number },
-      [HistoryRole, string, string | null, HistorySource, string]
+      [MemoryRole, string, string | null, MemorySource, string]
     >(
       "INSERT INTO messages (role, content, message_ref, source, created_at) VALUES (?, ?, ?, ?, ?) RETURNING id;",
     );
     const row = stmt.get(role, content, messageRef, source, createdAt);
     if (!row) {
-      throw new Error("Failed to insert message into history.db");
+      throw new Error("Failed to insert message into memory.db");
     }
     return {
       id: row.id,
@@ -181,11 +184,11 @@ export class HistoryStore {
   }
 
   appendEntries(
-    entries: readonly HistoryEntryInput[],
-  ): readonly HistoryMessage[] {
+    entries: readonly MemoryEntryInput[],
+  ): readonly MemoryMessage[] {
     if (entries.length === 0) return [];
     const tx = this.db.transaction(() => {
-      const saved: HistoryMessage[] = [];
+      const saved: MemoryMessage[] = [];
       for (const entry of entries) {
         saved.push(
           this.appendMessage(
@@ -204,7 +207,7 @@ export class HistoryStore {
   appendExchange(
     userContent: string,
     assistantContent: string,
-  ): { readonly user: HistoryMessage; readonly assistant: HistoryMessage } {
+  ): { readonly user: MemoryMessage; readonly assistant: MemoryMessage } {
     const [user, assistant] = this.appendEntries([
       { role: "user", content: userContent },
       { role: "assistant", content: assistantContent },
@@ -219,12 +222,12 @@ export class HistoryStore {
     return row?.total ?? 0;
   }
 
-  search(query: string, limit = 10): readonly HistorySearchResult[] {
+  search(query: string, limit = 10): readonly MemorySearchResult[] {
     const safeLimit = Math.max(1, Math.min(50, Math.trunc(limit)));
     const ftsQuery = sanitizeFtsQuery(query);
 
     if (ftsQuery) {
-      const stmt = this.db.query<HistorySearchResult, [string, number]>(`
+      const stmt = this.db.query<MemorySearchResult, [string, number]>(`
         SELECT
           m.id,
           m.role,
@@ -245,7 +248,7 @@ export class HistoryStore {
     const trimmed = query.trim();
     if (!trimmed) return [];
 
-    const likeStmt = this.db.query<HistoryMessage, [string, number]>(`
+    const likeStmt = this.db.query<MemoryMessage, [string, number]>(`
       SELECT id, role, content, message_ref, source, created_at
       FROM messages
       WHERE content LIKE ?
@@ -258,7 +261,7 @@ export class HistoryStore {
     }));
   }
 
-  readRange(options: HistoryReadOptions = {}): readonly HistoryMessage[] {
+  readRange(options: MemoryReadOptions = {}): readonly MemoryMessage[] {
     const safeLimit = Math.max(
       1,
       Math.min(100, Math.trunc(options.limit ?? 20)),
@@ -269,7 +272,7 @@ export class HistoryStore {
       const start = Math.max(1, Math.trunc(options.aroundId) - half);
       const end = Math.trunc(options.aroundId) + half;
       return this.db
-        .query<HistoryMessage, [number, number, number]>(
+        .query<MemoryMessage, [number, number, number]>(
           `
           SELECT id, role, content, message_ref, source, created_at
           FROM messages
@@ -285,7 +288,7 @@ export class HistoryStore {
       const start = Math.max(1, Math.trunc(options.startId ?? 1));
       const end = Math.trunc(options.endId ?? Number.MAX_SAFE_INTEGER);
       return this.db
-        .query<HistoryMessage, [number, number, number]>(
+        .query<MemoryMessage, [number, number, number]>(
           `
           SELECT id, role, content, message_ref, source, created_at
           FROM messages
@@ -298,7 +301,7 @@ export class HistoryStore {
     }
 
     const rows = this.db
-      .query<HistoryMessage, [number]>(
+      .query<MemoryMessage, [number]>(
         `
         SELECT id, role, content, message_ref, source, created_at
         FROM messages
@@ -311,15 +314,15 @@ export class HistoryStore {
   }
 
   /**
-   * Cursor-paginated and FTS5-searchable history read for API clients.
+   * Cursor-paginated and FTS5-searchable memory read for API clients.
    * Always returns messages in ascending chronological (`id ASC`) order.
    */
-  queryHistory(options: HistoryQueryOptions = {}): HistoryQueryResult {
+  queryMemory(options: MemoryQueryOptions = {}): MemoryQueryResult {
     const safeLimit = Math.max(
       1,
       Math.min(100, Math.trunc(options.limit ?? 50)),
     );
-    const roles: readonly HistoryRole[] =
+    const roles: readonly MemoryRole[] =
       options.roles && options.roles.length > 0
         ? options.roles
         : ["user", "assistant"];
@@ -331,7 +334,7 @@ export class HistoryStore {
       const ftsQuery = sanitizeFtsQuery(trimmedQuery);
       const rows = ftsQuery
         ? this.db
-            .query<HistoryMessage, [...HistoryRole[], string, number]>(
+            .query<MemoryMessage, [...MemoryRole[], string, number]>(
               `
               SELECT m.id, m.role, m.content, m.message_ref, m.source, m.created_at
               FROM messages_fts
@@ -343,7 +346,7 @@ export class HistoryStore {
             )
             .all(...roles, ftsQuery, fetchLimit)
         : this.db
-            .query<HistoryMessage, [...HistoryRole[], string, number]>(
+            .query<MemoryMessage, [...MemoryRole[], string, number]>(
               `
               SELECT id, role, content, message_ref, source, created_at
               FROM messages
@@ -361,7 +364,7 @@ export class HistoryStore {
     if (options.afterId !== undefined) {
       const afterId = Math.max(0, Math.trunc(options.afterId));
       const rows = this.db
-        .query<HistoryMessage, [...HistoryRole[], number, number]>(
+        .query<MemoryMessage, [...MemoryRole[], number, number]>(
           `
           SELECT id, role, content, message_ref, source, created_at
           FROM messages
@@ -379,7 +382,7 @@ export class HistoryStore {
     if (options.beforeId !== undefined) {
       const beforeId = Math.max(1, Math.trunc(options.beforeId));
       const rows = this.db
-        .query<HistoryMessage, [...HistoryRole[], number, number]>(
+        .query<MemoryMessage, [...MemoryRole[], number, number]>(
           `
           SELECT id, role, content, message_ref, source, created_at
           FROM messages
@@ -395,7 +398,7 @@ export class HistoryStore {
     }
 
     const rows = this.db
-      .query<HistoryMessage, [...HistoryRole[], number]>(
+      .query<MemoryMessage, [...MemoryRole[], number]>(
         `
         SELECT id, role, content, message_ref, source, created_at
         FROM messages
@@ -415,15 +418,15 @@ export class HistoryStore {
   }
 }
 
-export async function createHistoryStore(
-  options: HistoryStoreOptions = {},
-): Promise<HistoryStore> {
+export async function createMemoryStore(
+  options: MemoryStoreOptions = {},
+): Promise<MemoryStore> {
   const dbPath =
-    options.dbPath ?? resolveHistoryDbPath(options.homeDir ?? resolveHomeDir());
+    options.dbPath ?? resolveMemoryDbPath(options.homeDir ?? resolveHomeDir());
 
   if (!(await Bun.file(dbPath).exists())) {
     await Bun.write(dbPath, "");
   }
 
-  return new HistoryStore(dbPath);
+  return new MemoryStore(dbPath);
 }
