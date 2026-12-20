@@ -4,6 +4,30 @@ All notable changes to Ned will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.15] - 2026-12-20
+
+Refocused Ned into a streamlined, multi-channel AI search and fact-checking assistant with Telegram & WhatsApp support, Hernex `0.9.5` built-in `webSearch`, read-only `memory.db`, and platform-aware `markdown` tool formatting.
+
+### Added
+
+- **Telegram DM Channel (`src/channels/telegram/`, `grammy@1.48.0`)**
+  - Added single-owner private DM support via `NED_TELEGRAM_TOKEN` and `NED_MASTER_TELEGRAM_ID` (`channels.telegram`), long-polling, attachments, reply-to context, `!` commands, typing indicator, `statusVerbs` short-description updates, and `MarkdownV2` chunking (`<= 4,096` chars) with automatic plain-text fallback.
+- **WhatsApp DM Channel (`src/channels/whatsapp/`, `@whiskeysockets/baileys@7.2.4`)**
+  - Added single-owner private DM support via `NED_MASTER_WHATSAPP_ID` (`channels.whatsapp`) with 8-digit pairing code linking, single-file `<NED_HOME>/.whatsapp_auth` persistence (`0600`, excluded from `!archive`), `remoteJidAlt` `@lid` matching, media attachments, reply-to quotes, `!` commands, typing presence, and `<= 4,096`-char fence-safe chunking.
+- **Platform-Aware `MarkdownTool` (`src/tools/MarkdownTool.ts`)**
+  - Added channel-agnostic `markdown(platform)` tool backed by per-channel `PlatformMarkdownSpec` descriptors (`discord`, `telegram`, `whatsapp`), with `<channel_platform>` prepended to each inbound user message in `NedChannelHost`.
+- **AI Search System Prompt (`src/prompts/SystemPrompt.ts`)**
+  - Updated system instructions for real-time web research, multi-angle query decomposition, primary-source verification, exact inline citations, and mandatory `markdown` tool checks before replying.
+
+### Changed & Removed
+
+- **Upgraded `@amaranthic/hernex` to `0.9.5` (`package.json`, `NedToolRegistry.ts`)**
+  - Replaced Ned's custom `WebSearchAccess` / `WebSearchTool` with Hernex's built-in `createWebSearchTool()`.
+- **Unified Read-Only `memory.db` (`src/memory/MemoryStore.ts`, `src/tools/MemoryTool.ts`)**
+  - Replaced `HistoryStore` (`history.db`) and writable `MEMORY.md` with `<NED_HOME>/memory.db` and read-only `memory` (`search` / `read`) queries.
+- **Removed Extra Subsystems**
+  - Removed `workers`, `tasks` (scheduler), `mcp`, `skills`, `media` (`media_model`), `time`, and the `api` channel (`docs/ned-api.md`), keeping `webSearch`, `webFetch`, optional `browser`, `workspace`, `artifact`, auto-compaction, and `automod`.
+
 ## [0.1.14] - 2026-12-14
 
 Consolidated persistent personal memory into a single `<NED_HOME>/MEMORY.md` file, moved skill-selection policy and tool contracts into tool descriptions, and streamlined system and worker prompts.

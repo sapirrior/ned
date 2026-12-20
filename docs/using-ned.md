@@ -53,7 +53,7 @@ flowchart LR
 
 ## 4. Platform-Aware Formatting (`markdown` Tool)
 
-When a channel delivers a message, `ChannelManager` passes the active platform ID into Ned's pre-turn context (`Active channel platform: discord` or `telegram`). Before sending a reply, Ned calls the `markdown` tool (`markdown(platform)`) to check which Markdown tokens and message limits are supported on that platform—so replies never contain broken Markdown tables, unsupported headings, or raw HTML.
+When a channel delivers a message, `NedChannelHost` prepends `<channel_platform>discord</channel_platform>` (or `telegram` / `whatsapp`) to the user message. Before sending a reply, Ned calls the `markdown` tool (`markdown(platform)`) to check which Markdown tokens and message limits are supported on that platform—so replies never contain broken Markdown tables, unsupported headings, or raw HTML.
 
 ---
 
