@@ -2,7 +2,7 @@
 
 This guide explains how to set up **Ned** on your own machine, VPS, or cloud host, how environment variables and `settings.json` work, and how to back up or move your data.
 
-> **Supported channels:** Ned's core runtime is channel-agnostic, with **Discord (DMs)** and an optional **local-first HTTP + WebSocket API (`api`)** built in.
+> **Supported channels:** Ned's core runtime is channel-agnostic (`ChannelAdapter`), with **Discord (DMs)** built in.
 
 ---
 
@@ -102,7 +102,7 @@ On a Linux VPS, `systemd` keeps Ned running in the background and restarts it au
    sudo journalctl -u ned -f
    ```
 
-Ned handles `SIGINT` and `SIGTERM` gracefully: it stops the task scheduler, stops active background workers, aborts any active turn (waiting briefly for cleanup), disconnects from Discord, and closes SQLite cleanly.
+Ned handles `SIGINT` and `SIGTERM` gracefully: it aborts any active turn (waiting briefly for cleanup), terminates any active browser session, disconnects from Discord, and closes SQLite cleanly.
 
 ---
 
@@ -113,21 +113,18 @@ Ned cleanly separates **secrets**, **first-run bootstrap**, and **ongoing settin
 ### Runtime Environment Variables (always read from OS env)
 
 - `NED_DISCORD_TOKEN` — your Discord bot token (Discord channel).
-- `NED_API_TOKEN` — Bearer token (minimum 32 characters) required when the API channel is enabled.
 - Provider API keys (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `NED_API_KEY`, etc.).
 - `NED_HOME_DIR` — optional path to Ned's data directory (defaults to `./.ned`).
 
-Secrets are **never** written into `settings.json`, `history.db`, `tasks.json`, or console logs.
+Secrets are **never** written into `settings.json`, `memory.db`, or console logs.
 
 ### One-Time Bootstrap Variables (used only when `settings.json` or a channel slice does not exist yet)
 
 On your very first boot, if `<NED_HOME>/settings.json` doesn't exist, Ned reads these env vars to generate `settings.json`:
 
 - `NED_MODEL` (-> `model`, default `"dummy"`)
-- `NED_MEDIA_MODEL` (-> `media_model`, default `"dummy_multimodel"`)
 - `NED_AUTOMOD_MODEL` (-> `automod_model`, default `"dummy_automod"`)
 - `NED_EFFORT` (-> `effort`, default `"medium"`)
-- `NED_MEMORY_CHAR_LIMIT` (-> `memory_char_limit`, default `2500`)
 - `COMPATIBLE_BASE_URL` (-> `compatible_base_url`, optional custom OpenAI-compatible endpoint)
 
 Discord channel bootstrap variables (persisted under `channels.discord` when `channels.discord` is not yet in `settings.json`):
@@ -135,15 +132,7 @@ Discord channel bootstrap variables (persisted under `channels.discord` when `ch
 - `NED_MASTER_DISCORD_ID` (required to enable the Discord channel -> `channels.discord.owner_id`)
 - `NED_COMMAND_PREFIX` (-> `channels.discord.command_prefix`, default `"!"`)
 
-API channel bootstrap variables (persisted under `channels.api` when `channels.api` is not yet in `settings.json`, triggered when `NED_API_ENABLED=true` or `NED_API_TOKEN` is set):
-
-- `NED_API_HOST` (-> `channels.api.host`, default `"127.0.0.1"`)
-- `NED_API_PORT` (-> `channels.api.port`, default `8787`)
-- `NED_API_ALLOWED_HOSTS` (-> `channels.api.allowed_hosts`, comma-separated hostnames for reverse-proxy / hosted domains)
-- `NED_API_ALLOWED_ORIGINS` (-> `channels.api.allowed_origins`, comma-separated browser origins)
-- `NED_COMMAND_PREFIX` (-> `channels.api.command_prefix`, default `"!"`)
-
-**Important:** Once `settings.json` exists, non-secret env vars **do not override** it on restart. To change settings later, either use chat commands (`!model`, `!mediamodel`, `!automodmodel`, `!effort`) or edit `settings.json` directly and restart Ned.
+**Important:** Once `settings.json` exists, non-secret env vars **do not override** it on restart. To change settings later, either use chat commands (`!model`, `!automodmodel`, `!effort`) or edit `settings.json` directly and restart Ned.
 
 ---
 
@@ -155,7 +144,6 @@ Located at `<NED_HOME>/settings.json` (permissions `0600`):
 {
   "schema_version": 1,
   "model": "google/gemini-2.5-flash",
-  "media_model": "dummy_multimodel",
   "automod_model": "dummy_automod",
   "browser_use": false,
   "effort": "medium",
@@ -165,16 +153,9 @@ Located at `<NED_HOME>/settings.json` (permissions `0600`):
       "command_prefix": "!"
     }
   },
-  "memory_char_limit": 2500,
   "pending_message_char_limit": 2000,
   "pending_context_max_items": 10,
   "pending_context_max_chars": 10000,
-  "max_tasks": 10,
-  "task_poll_interval_ms": 15000,
-  "task_minimum_interval_minutes": 30,
-  "max_workers": 20,
-  "max_active_workers": 10,
-  "worker_max_steps": 30,
   "workspace_max_upload_bytes": 26214400,
   "workspace_max_read_bytes": 262144,
   "workspace_max_write_bytes": 10485760
@@ -205,32 +186,27 @@ Everything Ned stores lives in one folder (`./.ned` by default, or `NED_HOME_DIR
 <NED_HOME>/
   settings.json       # Validated configuration (no secrets)
   model_catalog.json  # Cached models.dev context limits (refreshed every 24h)
-  tasks.json          # Scheduled one-time and recurring tasks
-  workers.json        # Background worker registry and status metadata
-  mcp_config.json     # Optional Streamable HTTP MCP server configs (use $ENV_VAR for tokens)
-  approvals.json      # HMAC-signed pending MCP approvals & consumed confirmation refs
-  history.db          # SQLite + FTS5 searchable message history
+  approvals.json      # HMAC-signed browser approval state
+  memory.db           # SQLite + FTS5 searchable conversation memory
   thread/             # Hernex main conversation transcript
-  worker-threads/     # Isolated Hernex transcripts for background workers
-  MEMORY.md           # Unified durable personal memory (facts, preferences, projects)
+  bin/                # Optional cached Obscura browser binary (when browser_use: true)
   workspace/          # Sandboxed area for Ned's file tools
-    uploads/          # Files you send to Ned in Discord DMs
-  skills/             # User-added skill folders (<skill-folder>/SKILL.md)
+    uploads/          # Files you send to Ned in Discord DMs & tool spillover
 ```
 
 > **Important — What NOT to Edit by Hand:**
-> Inside `<NED_HOME>`, **only `settings.json`**, `mcp_config.json`, files inside `workspace/`, and skill folders inside `skills/` should be edited manually. **Do not** manually modify, rename, or delete `approvals.json`, `.approval_key`, `thread/`, `worker-threads/`, `workers.json`, or `history.db` — tampering with `approvals.json` resets all pending approvals, thread directories are managed by Hernex, and `history.db` is an active SQLite database.
+> Inside `<NED_HOME>`, **only `settings.json`** and files inside `workspace/` should be edited manually. **Do not** manually modify, rename, or delete `approvals.json`, `.approval_key`, `thread/`, or `memory.db` — tampering with `approvals.json` resets approval state, `thread/` is managed by Hernex, and `memory.db` is an active SQLite database.
 
 ### Backing Up or Moving to Another VPS
 
-- **From Discord:** Run `!archive` in your DM. Ned will send you a `ned-home-<timestamp>.tar.gz` file containing your entire `<NED_HOME>` folder.
+- **From Discord:** Run `!archive` in your DM. Ned will send you a `ned-home-<timestamp>.tar.gz` file containing your `<NED_HOME>` folder (automatically excluding `.approval_key` and `bin/`).
 - **From the server:** Stop Ned, copy `<NED_HOME>` to the new server, set your `NED_DISCORD_TOKEN` and AI API key env vars on the new host, and start Ned.
 
 ---
 
 ## 7. Web Search (`webSearch`) Environment Variables
 
-Ned's `webSearch` tool (available to both main Ned and background workers) works **out of the box with zero configuration** on local machines and hosted VPS servers using keyless search backends (`exa`, `tavily`, `firecrawl`, `parallel`, `tinyfish`) with automatic cooldowns and failover.
+Ned's `webSearch` tool (powered by `@amaranthic/hernex`) works **out of the box with zero configuration** on local machines and hosted VPS servers using keyless search backends (`exa`, `tavily`, `firecrawl`, `parallel`, `tinyfish`) and a balanced DuckDuckGo fallback with automatic cooldowns and failover.
 
 If you want to use your own search API key or self-hosted SearXNG instance, set any of these optional OS environment variables (`settings.json` is not touched):
 
@@ -246,63 +222,4 @@ If you want to use your own search API key or self-hosted SearXNG instance, set 
 | `TINYFISH_API_KEY`       | TinyFish         | Uses keyed mode with MCP session initialization                                                                              |
 | `NED_WEBSEARCH_PROVIDER` | Routing override | Optional (`auto` by default, or pin one: `searxng`, `brave`, `serper`, `tavily`, `exa`, `firecrawl`, `parallel`, `tinyfish`) |
 
-In `auto` mode, explicitly configured/keyed providers are always tried first (`searxng` -> `brave` -> `serper` -> `tavily` -> `exa` -> `firecrawl` -> `parallel` -> `tinyfish`), falling back automatically to the keyless pool if needed.
-
----
-
-## 8. MCP Servers (`mcp_config.json`)
-
-To connect Ned to external remote MCP servers, create `<NED_HOME>/mcp_config.json`. Both `url` and `headers` support `$VAR`, `${VAR}` environment variable expansion (and `$$` for a literal `$`) so secrets stay out of config files.
-
-### Example `mcp_config.json`
-
-```json
-{
-  "mcpServers": {
-    "github": {
-      "type": "streamable-http",
-      "url": "https://api.githubcopilot.com/mcp/",
-      "description": "GitHub repositories, issues, and pull requests",
-      "headers": {
-        "Authorization": "Bearer ${GITHUB_MCP_TOKEN}"
-      },
-      "enabled": true,
-      "timeout_ms": 30000
-    },
-    "docs_http": {
-      "type": "http",
-      "url": "https://example.com/mcp",
-      "description": "Disabled example server",
-      "enabled": false
-    }
-  }
-}
-```
-
-### Schema Reference
-
-Top-level object (strict): `{ "mcpServers": { "<serverId>": { ... } } }`.
-
-| Field         | Type                            | Default             | Description                                                   |
-| :------------ | :------------------------------ | :------------------ | :------------------------------------------------------------ |
-| `type`        | `"streamable-http"` \| `"http"` | `"streamable-http"` | Transport type                                                |
-| `url`         | `string` (required)             | —                   | Non-empty MCP endpoint URL (supports `$VAR` / `${VAR}`)       |
-| `description` | `string` (max 500)              | `""`                | Short description shown when Ned lists MCP servers            |
-| `headers`     | `Record<string, string>`        | `{}`                | Optional HTTP headers (supports `$VAR` / `${VAR}` for tokens) |
-| `enabled`     | `boolean`                       | `true`              | Set to `false` to keep a server configured without loading it |
-| `timeout_ms`  | `integer` (`500`–`300000`)      | —                   | Optional per-request timeout in milliseconds                  |
-
----
-
-## 9. API & WebSocket Channel (`channels.api`)
-
-Ned includes an optional HTTP + WebSocket channel (`id: "api"`) powered by `Bun.serve` for desktop apps, CLIs, or external bridges. It can run standalone (without Discord) or alongside Discord.
-
-- **Auth:** Every HTTP request and `GET /ws` upgrade requires `Authorization: Bearer <NED_API_TOKEN>` (`NED_API_TOKEN` must be at least 32 characters in the environment and is never stored in `settings.json`).
-- **Single-session lock:** Only one active WebSocket connection is allowed at a time; a second simultaneous connection receives `409 Conflict`.
-- **Endpoints:**
-  - `GET /health` — returns `{ ok, channel_id, idle, accepts_input, client_connected }`.
-  - `GET /ws` — single-session WebSocket (`ping`/`pong`, `message`, `command`, `ack`, `turn_text`, `turn_file`, `turn_finished`, `command_reply`, `presence`, `error`).
-  - `POST /uploads` — streams an attachment into temporary staging (`max_file_bytes` cap) and returns `{ upload_id, name, mime_type, size_bytes }`.
-  - `GET /files/:fileId` — streams outbound files (with `Range` support).
-- **Hosting & Security:** Defaults to `127.0.0.1:8787` with `Host` (DNS-rebinding) and `Origin` / `Sec-Fetch-Site` (CSWSH) checks. When hosting behind a reverse proxy (Caddy/Nginx/Tailscale), add your domain to `channels.api.allowed_hosts` (or `NED_API_ALLOWED_HOSTS`) and always terminate TLS (`https://` / `wss://`) before exposing outside localhost.
+In `auto` mode, explicitly configured/keyed providers are always tried first (`searxng` -> `brave` -> `serper` -> `tavily` -> `exa` -> `firecrawl` -> `parallel` -> `tinyfish`), falling back automatically to the keyless pool and DuckDuckGo if needed.

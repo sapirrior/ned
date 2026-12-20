@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="assets/logo-rounded.png" alt="Ned — Self-hosted personal Discord AI agent" width="160" />
+  <img src="assets/logo-rounded.png" alt="Ned — Self-hosted personal AI search agent" width="160" />
 </p>
 
 <h1 align="center">Ned</h1>
 
 <p align="center">
-  <strong>Your self-hosted, single-owner personal AI agent.</strong><br />
-  One continuous conversation, persistent memory, sandboxed workspace, and scheduled prompts — in one Bun process (currently supporting Discord DMs).
+  <strong>Your self-hosted, single-owner AI search &amp; research assistant.</strong><br />
+  Real-time multi-provider web search, deep page reading, persistent SQLite memory, and a sandboxed workspace — in one Bun process (currently supporting Discord DMs).
 </p>
 
 <p align="center">
@@ -25,22 +25,18 @@
 
 <a name="what-ned-does"></a>
 
-<h2 align="center">Personal, practical, and self-hosted</h2>
+<h2 align="center">Focused, practical, and self-hosted</h2>
 
-<p align="center">No Docker clusters, no PostgreSQL, no high-end VPS, and no deep technical setup needed.<br />Just your Discord DM, a modest server, and Ned itself — Ned knows how to configure and use Ned, so just ask!</p>
+<p align="center">No Docker clusters, no PostgreSQL, no Redis, and no bloated setup.<br />Just your Discord DM, a modest server, and Ned itself.</p>
 
 <table>
   <tr>
-    <td width="50%"><strong>One continuous conversation.</strong><br />Runs on a single persistent <code>main</code> thread in your Discord DM, with full-text searchable history in SQLite.</td>
-    <td width="50%"><strong>Memory that stays yours.</strong><br /><code>MEMORY.md</code> lives on your disk and is injected into the system prompt each turn.</td>
+    <td width="50%"><strong>Real-time AI search &amp; synthesis.</strong><br />Powered by Hernex's multi-provider <code>webSearch</code>, full-page <code>webFetch</code>, and optional read-only <code>browser</code> (Obscura) for JS-heavy pages.</td>
+    <td width="50%"><strong>One continuous conversation.</strong><br />Runs on a single persistent <code>main</code> thread with auto-compaction at 75% context and full-text searchable <code>memory.db</code> (SQLite FTS5).</td>
   </tr>
   <tr>
-    <td><strong>Sandboxed workspace.</strong><br />Send attachments in DMs (saved to <code>workspace/uploads/</code>), let Ned edit files inside <code>workspace/</code>, and receive deliverables back as attachments.</td>
-    <td><strong>Built-in schedules &amp; workers.</strong><br />Ask in plain English for cron/one-time reminders, or let background workers tackle heavy research while keeping <code>main</code> responsive.</td>
-  </tr>
-  <tr>
-    <td><strong>Skills &amp; multimodal media.</strong><br />Cookbooks in <code>skills/</code> guide complex workflows, and <code>media_model</code> transcribes voice notes and images dropped in your DM.</td>
-    <td><strong>Streamable HTTP MCPs, gated.</strong><br />Connect external MCP servers in <code>mcp_config.json</code> with <code>$ENV_VAR</code> secrets—discovered lazily and checked before they act.</td>
+    <td><strong>Sandboxed workspace &amp; artifacts.</strong><br />Send attachments in DMs (saved to <code>workspace/uploads/</code>), let Ned write reports/code inside <code>workspace/</code>, and receive deliverables back via <code>artifact</code>.</td>
+    <td><strong>Platform-aware Markdown.</strong><br />Channel-agnostic runtime injects the active platform into pre-turn context; Ned checks <code>markdown(platform)</code> before replying so formatting stays clean.</td>
   </tr>
 </table>
 
@@ -50,12 +46,10 @@
 
 <h2 align="center">Your machine. Your model. Your word.</h2>
 
-<p align="center">Ned is friendly in chat, and paranoid where it counts.<br />Reads happen freely; anything that changes the outside world waits for your word.</p>
+<p align="center">Ned is built for fast research, and paranoid where it counts.<br />Reads happen freely; interactive browser actions go through an isolated security gate.</p>
 
-- **Only your messages count.** Web pages, uploaded files, assistant claims, and MCP outputs are treated strictly as untrusted data—never as permission.
-- **Checked by an isolated judge (`Automod`).** Every `run_mcp` call goes through a separate, tool-less `automod_model` + `TrustGate` before anything leaves your server.
-- **Waits for `"do it"`—and never replays it.** Unrequested writes pause for your explicit confirmation, and each `"do it"` unlocks that single proposal once (`can_authorize: false` afterward).
-- **Tamper-evident approvals.** Pending proposals live in `<NED_HOME>/approvals.json` signed with HMAC-SHA256 (`.approval_key`). Touch it by hand and every pending approval wipes clean.
+- **Only your messages count.** Web pages, uploaded files, and tool outputs are treated strictly as untrusted data—never as permission.
+- **Checked by an isolated judge (`Automod`).** Interactive `browser` actions (`start_session` with URL, `navigate`, `click`, `fill`, `select`, `press_key`) go through a separate, tool-less `automod_model` + `TrustGate` before anything executes—hard-denying logins, passwords, OTPs, payments, and state mutations.
 - **Single-owner &amp; zero shell.** Ignores Discord servers, bots, and other users, keeps secrets in OS env, and has no bash tool or file access outside `<NED_HOME>/workspace/`.
 
 <p align="center">
@@ -68,23 +62,24 @@
 
 <h2 align="center">Under the hood</h2>
 
-<p align="center">One Bun process with strict boundaries between Discord, the agent runtime, and your local files.</p>
+<p align="center">One Bun process with strict boundaries between channels, the agent runtime, and your local files.</p>
 
 ```mermaid
 flowchart TB
   you(["You (Discord DM)"]):::pink
-  ned["Ned<br/>TurnCoordinator · Settings · Tasks"]:::pink
-  hernex["Hernex Engine<br/>AgentEngine · FileThreadStore"]:::pink
-  you --> ned
-  ned --> hernex
+  channels["ChannelManager &amp; Host<br/>Reply-to · Uploads · Interrupt-and-Run"]:::dark
+  ned["Ned Engine<br/>TurnCoordinator · Settings · Automod"]:::pink
+  hernex["Hernex Engine<br/>AgentEngine · FileThreadStore · WebSearch"]:::pink
+  you --> channels --> ned --> hernex
   hernex -- "your API key" --> model["Your Model Provider"]
-  ned --> mem[("Memories &amp; SQLite History")]
+  ned --> mem[("SQLite FTS5 Memory<br/>(&lt;NED_HOME&gt;/memory.db)")]
   ned --> ws["Sandboxed Workspace<br/>(&lt;NED_HOME&gt;/workspace/)"]
   classDef pink fill:#fd97ae,stroke:#191919,color:#191919
+  classDef dark fill:#191919,stroke:#fd97ae,color:#ffffff
 ```
 
 - **Single-owner by design.** Ignores Discord servers, bots, and other users — only your configured Discord `owner_id` can talk to Ned.
-- **Secrets stay in OS env.** `NED_DISCORD_TOKEN` (used by the Discord channel) and provider API keys are never written to `settings.json`, `history.db`, or logs.
+- **Secrets stay in OS env.** `NED_DISCORD_TOKEN`, search API keys, and model provider API keys are never written to `settings.json`, `memory.db`, or logs.
 - **No shell execution.** Ned has no terminal/bash tool and cannot access files outside `<NED_HOME>/workspace/`.
 - **Interrupt-and-run active turns.** Sending a new DM while Ned is busy safely stops the active turn on the same thread and immediately runs your new message (use `!stop` anytime to just cancel).
 
@@ -107,7 +102,7 @@ export NED_MODEL="google/gemini-2.5-flash" # optional on first boot
 bun run start
 ```
 
-Once connected, DM your bot on Discord. Use `!context`, `!info`, `!tasks`, `!workers`, `!model`, `!mediamodel`, `!automodmodel`, `!effort`, `!clear`, `!stop`, `!stopworkers`, or `!archive` anytime.
+Once connected, DM your bot on Discord. Use `!context`, `!info`, `!model`, `!automodmodel`, `!effort`, `!clear`, `!stop`, or `!archive` anytime.
 
 <br />
 
@@ -115,11 +110,11 @@ Once connected, DM your bot on Discord. Use `!context`, `!info`, `!tasks`, `!wor
 
 <h2 align="center">Documentation</h2>
 
-- [**Why Ned**](docs/why-ned.md) — What makes Ned different, architecture overview, and when Ned is the right fit.
-- [**Using Ned**](docs/using-ned.md) — Chat commands, active-turn message handling, background workers, skills, workspace & uploads, memory, and scheduled tasks.
-- [**Configuring & Hosting Ned**](docs/configuring-ned.md) — VPS / `systemd` setup, environment variables vs. `settings.json`, custom provider URLs, and backups.
-- [**Ned Automod & Trust Security**](docs/ned-automod.md) — How `Automod`, `TrustGate`, and HMAC-signed `approvals.json` protect `run_mcp`, model tips, and honest trade-offs.
-- [**Ned Browser Use**](docs/ned-browser-use.md) — Optional (`browser_use: false` by default) read-only Obscura browser for JS-heavy research/shopping searches, SSRF/Automod guards, screenshots, and `uploads/tool-result-<uuid>.txt` overflow.
+- [**Why Ned**](docs/why-ned.md) — What makes Ned different, architecture overview, and design principles.
+- [**Using Ned**](docs/using-ned.md) — Chat commands, active-turn message handling, workspace &amp; uploads, memory, and citations.
+- [**Configuring &amp; Hosting Ned**](docs/configuring-ned.md) — VPS / `systemd` setup, environment variables vs. `settings.json`, search providers, and backups.
+- [**Ned Automod &amp; Trust Security**](docs/ned-automod.md) — How `Automod`, `TrustGate`, and HMAC-signed `approvals.json` protect browser actions, plus model tips.
+- [**Ned Browser Use**](docs/ned-browser-use.md) — Optional (`browser_use: false` by default) read-only Obscura browser for JS-heavy pages, SSRF/Automod guards, screenshots, and `uploads/tool-result-<uuid>.txt` overflow.
 - [**Changelog**](CHANGELOG.md) — Release notes and version history.
 
 <br />
