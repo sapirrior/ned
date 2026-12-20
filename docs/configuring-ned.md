@@ -2,7 +2,7 @@
 
 This guide explains how to set up **Ned** on your own machine, VPS, or cloud host, how environment variables and `settings.json` work, and how to back up or move your data.
 
-> **Supported channels:** Ned's core runtime is channel-agnostic (`ChannelAdapter`), with **Discord (DMs)** built in.
+> **Supported channels:** Ned's core runtime is channel-agnostic (`ChannelAdapter`), with **Discord (DMs)** and **Telegram (DMs)** built in. You can run either one standalone or both side-by-side.
 
 ---
 
@@ -12,10 +12,10 @@ This guide explains how to set up **Ned** on your own machine, VPS, or cloud hos
    ```bash
    curl -fsSL https://bun.sh/install | bash
    ```
-2. **A Discord Bot Token** (`NED_DISCORD_TOKEN`) from the [Discord Developer Portal](https://discord.com/developers/applications).
-   - Enable **Direct Messages** for your bot. (Ned does **not** need privileged Guild, Presence, or Message Content intents for DMs.)
-3. **Your Discord User ID** (`NED_MASTER_DISCORD_ID`) — turn on _Developer Mode_ in Discord settings, right-click your profile, and click **Copy User ID**.
-4. **At least one AI Provider API Key** (for the model you plan to use), such as:
+2. **At least one Chat Channel:**
+   - **Discord:** Bot Token (`NED_DISCORD_TOKEN`) from the [Discord Developer Portal](https://discord.com/developers/applications) with **Direct Messages** enabled, plus your Discord User ID (`NED_MASTER_DISCORD_ID`).
+   - **Telegram:** Bot Token (`NED_TELEGRAM_TOKEN`) from `@BotFather`, plus your numeric Telegram User ID (`NED_MASTER_TELEGRAM_ID`, e.g. from `@userinfobot`).
+3. **At least one AI Provider API Key** (for the model you plan to use), such as:
    - `OPENAI_API_KEY`
    - `ANTHROPIC_API_KEY`
    - `GEMINI_API_KEY` (or `GOOGLE_GENERATIVE_AI_API_KEY` / `GOOGLE_API_KEY`)
@@ -102,7 +102,7 @@ On a Linux VPS, `systemd` keeps Ned running in the background and restarts it au
    sudo journalctl -u ned -f
    ```
 
-Ned handles `SIGINT` and `SIGTERM` gracefully: it aborts any active turn (waiting briefly for cleanup), terminates any active browser session, disconnects from Discord, and closes SQLite cleanly.
+Ned handles `SIGINT` and `SIGTERM` gracefully: it aborts any active turn (waiting briefly for cleanup), terminates any active browser session, disconnects from Discord/Telegram, and closes SQLite cleanly.
 
 ---
 
@@ -113,6 +113,7 @@ Ned cleanly separates **secrets**, **first-run bootstrap**, and **ongoing settin
 ### Runtime Environment Variables (always read from OS env)
 
 - `NED_DISCORD_TOKEN` — your Discord bot token (Discord channel).
+- `NED_TELEGRAM_TOKEN` — your Telegram bot token (Telegram channel).
 - Provider API keys (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `NED_API_KEY`, etc.).
 - `NED_HOME_DIR` — optional path to Ned's data directory (defaults to `./.ned`).
 
@@ -132,6 +133,11 @@ Discord channel bootstrap variables (persisted under `channels.discord` when `ch
 - `NED_MASTER_DISCORD_ID` (required to enable the Discord channel -> `channels.discord.owner_id`)
 - `NED_COMMAND_PREFIX` (-> `channels.discord.command_prefix`, default `"!"`)
 
+Telegram channel bootstrap variables (persisted under `channels.telegram` when `channels.telegram` is not yet in `settings.json`):
+
+- `NED_MASTER_TELEGRAM_ID` (required to enable the Telegram channel -> `channels.telegram.owner_id`)
+- `NED_COMMAND_PREFIX` (-> `channels.telegram.command_prefix`, default `"!"`)
+
 **Important:** Once `settings.json` exists, non-secret env vars **do not override** it on restart. To change settings later, either use chat commands (`!model`, `!automodmodel`, `!effort`) or edit `settings.json` directly and restart Ned.
 
 ---
@@ -150,6 +156,10 @@ Located at `<NED_HOME>/settings.json` (permissions `0600`):
   "channels": {
     "discord": {
       "owner_id": "123456789012345678",
+      "command_prefix": "!"
+    },
+    "telegram": {
+      "owner_id": "987654321",
       "command_prefix": "!"
     }
   },

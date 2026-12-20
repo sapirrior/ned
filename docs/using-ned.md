@@ -1,14 +1,14 @@
 # Using Ned
 
-Welcome to **Ned** — your personal, single-owner AI search and research assistant that lives in your Discord DMs. This guide walks through how to chat with Ned, what commands are available, how Ned handles messages while it's busy, and how its workspace and memory work.
+Welcome to **Ned** — your personal, single-owner AI search and research assistant that lives in your Discord and/or Telegram DMs. This guide walks through how to chat with Ned, what commands are available, how Ned handles messages while it's busy, and how its workspace and memory work.
 
 ---
 
 ## 1. Talking to Ned
 
-Ned works **only in Direct Messages (DMs)** with you (the configured owner). It ignores messages in Discord servers, messages from other users, and bots.
+Ned works **only in Direct Messages (DMs)** with you (the configured owner). It ignores messages in Discord servers, Telegram groups/channels, messages from other users, and bots.
 
-Everything happens in **one continuous main conversation** (`main`), so you don't have to manage separate chat threads.
+Everything happens in **one continuous main conversation** (`main`), so you don't have to manage separate chat threads. If both Discord and Telegram are enabled, replies go to whichever channel you messaged on.
 
 ---
 
@@ -19,11 +19,11 @@ All commands start with your configured command prefix (by default `!`) and repl
 | Command                          | What it does                                                                                                                                                                                                                                                         |
 | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `!stop`                          | Immediately stops Ned's active response. This is the **only** command that works while Ned is busy.                                                                                                                                                                  |
-| `!clear`                         | Clears the active `main` conversation transcript and resets the browser authorization history boundary so you can start fresh (Ned also auto-compacts at 75% context usage). Your `memory.db` and `workspace/` are **kept safe**.                                     |
+| `!clear`                         | Clears the active `main` conversation transcript and resets the browser authorization history boundary so you can start fresh (Ned also auto-compacts at 75% context usage). Your `memory.db` and `workspace/` are **kept safe**.                                    |
 | `!model`                         | Shows the currently active AI model.                                                                                                                                                                                                                                 |
 | `!model <provider/model>`        | Switches Ned to a different model (e.g., `!model openai/gpt-4.1` or `!model google/gemini-2.5-flash`) and saves it to `settings.json`. Append an optional `[context]` tag between `8k` and `1m` (e.g., `[100k]`, `[1m]`, `[128000]`) to override the context window. |
 | `!automodmodel`                  | Shows the currently configured `automod_model` used by Automod to gate interactive `browser` actions.                                                                                                                                                                |
-| `!automodmodel <provider/model>` | Sets the `automod_model` used for browser security checks (e.g., `!automodmodel openai/gpt-4.1-mini`) and saves it to `settings.json`.                                                                                                                                |
+| `!automodmodel <provider/model>` | Sets the `automod_model` used for browser security checks (e.g., `!automodmodel openai/gpt-4.1-mini`) and saves it to `settings.json`.                                                                                                                               |
 | `!effort`                        | Shows the current reasoning effort level.                                                                                                                                                                                                                            |
 | `!effort <level>`                | Sets reasoning effort (`provider-default`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`) and saves it to `settings.json`.                                                                                                                              |
 | `!context`                       | Displays an embed with your active model, context window usage bar (auto-compacts at 75%), active thread turn/message/tool counts, thread token usage, and `memory.db` entry count.                                                                                  |
@@ -53,7 +53,7 @@ flowchart LR
 
 ## 4. Platform-Aware Formatting (`markdown` Tool)
 
-When a channel delivers a message, `ChannelManager` passes the active platform ID into Ned's pre-turn context (`Active channel platform: discord`). Before sending a reply, Ned calls the `markdown` tool (`markdown(platform)`) to check which Markdown tokens and message limits are supported on that platform—so Discord replies never contain broken Markdown tables, unsupported headings, or raw HTML.
+When a channel delivers a message, `ChannelManager` passes the active platform ID into Ned's pre-turn context (`Active channel platform: discord` or `telegram`). Before sending a reply, Ned calls the `markdown` tool (`markdown(platform)`) to check which Markdown tokens and message limits are supported on that platform—so replies never contain broken Markdown tables, unsupported headings, or raw HTML.
 
 ---
 
@@ -81,5 +81,5 @@ Ned has its own sandboxed folder at `<NED_HOME>/workspace/`. It cannot read, edi
 ## 7. Current Limitations
 
 - **No shell or code execution:** Ned has no terminal access and cannot run bash commands, scripts, or Git on your server.
-- **DM-only, single owner:** Ned does not work in Discord servers/channels and only responds to one configured owner.
+- **DM-only, single owner:** Ned does not work in Discord servers or Telegram groups/channels and only responds to one configured owner per channel.
 - **Archive size limit:** `!archive` respects your configured upload limit (default 25 MiB). If your `workspace/` grows larger than that, back up `<NED_HOME>` directly from your server.
