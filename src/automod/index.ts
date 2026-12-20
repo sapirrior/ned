@@ -25,7 +25,6 @@ export {
 export {
   TrustGate,
   type BrowserTrustDecision,
-  type TrustGateDecision,
   type TrustGateOptions,
   type TrustGateSnapshot,
 } from "./TrustGate.ts";

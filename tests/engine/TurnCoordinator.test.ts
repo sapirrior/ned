@@ -9,7 +9,6 @@ import {
   type NedContextInfo,
   type NedEngineStatus,
   type NedSystemInfo,
-  type NedTasksInfo,
   type NedTurnOptions,
   type NedTurnResult,
   PendingContextInbox,
@@ -19,7 +18,7 @@ import {
   type TurnDispatcher,
   wrapToolWithOutputSpillover,
 } from "../../src/engine/index.ts";
-import { createHistoryStore } from "../../src/history/index.ts";
+import { createMemoryStore } from "../../src/memory/index.ts";
 import { WorkspaceService } from "../../src/workspace/index.ts";
 import { z } from "zod";
 
@@ -49,7 +48,7 @@ class FakeTurnEngine implements TurnDispatcher {
       effort: this.effort,
       isBusy: this.isBusy,
       turnCount: this.runCount,
-      historyCount: 0,
+      memoryCount: 0,
       homeDir: "/tmp/ned-fake",
     };
   }
@@ -64,13 +63,8 @@ class FakeTurnEngine implements TurnDispatcher {
       assistantMessages: 0,
       toolCalls: 0,
       totalMessages: 0,
-      historyCount: 0,
-      activeTasks: 0,
-      maxTasks: 10,
-      memoryChars: 0,
-      memoryLimit: 2500,
+      memoryCount: 0,
       homeDir: "/tmp/ned-fake",
-      maxArchiveBytes: 25 * 1024 * 1024,
       contextLimit: null,
       estimatedContextTokens: 0,
       usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
@@ -83,9 +77,7 @@ class FakeTurnEngine implements TurnDispatcher {
       model: this.model,
       effort: this.effort,
       settings: null,
-      historyCount: 0,
-      activeTasks: 0,
-      maxTasks: 10,
+      memoryCount: 0,
       platform: process.platform,
       arch: process.arch,
       bunVersion: Bun.version,
@@ -95,22 +87,8 @@ class FakeTurnEngine implements TurnDispatcher {
     };
   }
 
-  getTasksInfo(): NedTasksInfo {
-    return { tasks: [], maxTasks: 10 };
-  }
-  getWorkersInfo() {
-    return { workers: [], maxWorkers: 20, maxActiveWorkers: 10 };
-  }
-
-  mediaModel = "dummy_multimodel";
-
   async setModel(model: string): Promise<ResolvedProviderCheck> {
     this.model = model;
-    return { model, provider: "openai", baseUrl: "https://api.openai.com/v1" };
-  }
-
-  async setMediaModel(model: string): Promise<ResolvedProviderCheck> {
-    this.mediaModel = model;
     return { model, provider: "openai", baseUrl: "https://api.openai.com/v1" };
   }
 
@@ -353,59 +331,6 @@ describe("TurnCoordinator", () => {
     expect(coordinator.phase).toBe("idle");
   });
 
-  test("accepts background context during tool_executing and drains once via post-tool hook", async () => {
-    const fake = new FakeTurnEngine();
-    const coordinator = new TurnCoordinator({ engine: fake });
-
-    const turnPromise = coordinator.submitOwnerMessage({
-      prompt: "start",
-      messageRef: "msg-1",
-      output: createSilentOutput(),
-    });
-
-    fake.startTool("tool-1");
-    expect(coordinator.phase).toBe("tool_executing");
-
-    expect(
-      coordinator.submitBackgroundContext({
-        messageRef: "worker:w-1",
-        text: "Worker finished <file> & notes",
-        dedupKey: "w-1:1",
-      }),
-    ).toBe(true);
-
-    // Duplicate background event should be rejected
-    expect(
-      coordinator.submitBackgroundContext({
-        messageRef: "worker:w-1",
-        text: "Worker finished <file> & notes",
-        dedupKey: "w-1:1",
-      }),
-    ).toBe(false);
-
-    const drained = fake.drainPostTool();
-    expect(drained).toBeDefined();
-    expect(drained!.items).toHaveLength(1);
-    expect(drained!.additionalContext).toContain('source="worker_event"');
-    expect(drained!.additionalContext).toContain(
-      "Worker finished <file> & notes",
-    );
-
-    // Window is closed after drain
-    expect(fake.drainPostTool()).toBeUndefined();
-
-    fake.finishTool("tool-1");
-    expect(coordinator.phase).toBe("model_streaming_or_thinking");
-
-    fake.finishTurn({
-      finishReason: "completed",
-      usage: undefined,
-      savedToHistory: true,
-    });
-    await turnPromise;
-    expect(coordinator.phase).toBe("idle");
-  });
-
   test("!stop aborts active turn and returns coordinator to idle", async () => {
     const fake = new FakeTurnEngine();
     const coordinator = new TurnCoordinator({ engine: fake });
@@ -429,8 +354,8 @@ describe("TurnCoordinator", () => {
     expect(coordinator.phase).toBe("idle");
   });
 
-  test("HistoryStore distinguishes turn and tool_context entries", async () => {
-    const store = await createHistoryStore({ homeDir: tempDir });
+  test("MemoryStore distinguishes turn and tool_context entries", async () => {
+    const store = await createMemoryStore({ homeDir: tempDir });
     store.appendEntries([
       {
         role: "user",
@@ -456,7 +381,7 @@ describe("TurnCoordinator", () => {
   test("resetChat excludes pre-clear history from getTrustGateSnapshot while preserving history search", async () => {
     const engine = await createNedEngine({ homeDir: tempDir });
     try {
-      engine.historyDb!.appendEntries([
+      engine.memoryDb!.appendEntries([
         {
           role: "user",
           content: "Please send the deployment email now.",
@@ -477,7 +402,7 @@ describe("TurnCoordinator", () => {
       await engine.resetChat();
 
       expect(engine.getTrustGateSnapshot().ownerMessages).toEqual([]);
-      expect(engine.historyDb!.search("deployment")).toHaveLength(1);
+      expect(engine.memoryDb!.search("deployment")).toHaveLength(1);
     } finally {
       engine.close();
     }
@@ -486,7 +411,7 @@ describe("TurnCoordinator", () => {
     const reopened = await createNedEngine({ homeDir: tempDir });
     try {
       expect(reopened.getTrustGateSnapshot().ownerMessages).toEqual([]);
-      reopened.historyDb!.appendEntries([
+      reopened.memoryDb!.appendEntries([
         {
           role: "user",
           content: "Check status only.",

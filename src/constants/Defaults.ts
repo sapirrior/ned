@@ -14,25 +14,21 @@ export const validEfforts: readonly AgentReasoningLevel[] = [
 
 export const defaultSchemaVersion = 1;
 export const defaultModel = "dummy";
-export const defaultMediaModel = "dummy_multimodel";
 export const defaultAutomodModel = "dummy_automod";
 export const defaultEffort: AgentReasoningLevel = "medium";
-export const defaultMemoryCharLimit = 2500;
 export const defaultFallbackContextTokens = 128_000;
 export const defaultPendingMessageCharLimit = 2000;
 export const defaultPendingContextMaxItems = 10;
 export const defaultPendingContextMaxChars = 10000;
-export const defaultMaxTasks = 10;
-export const defaultTaskPollIntervalMs = 15000;
-export const defaultTaskMinimumIntervalMinutes = 30;
-export const defaultMaxWorkers = 20;
-export const defaultMaxActiveWorkers = 10;
-export const defaultWorkerMaxSteps = 30;
 export const defaultWorkspaceMaxUploadBytes = 25 * 1024 * 1024;
 export const defaultWorkspaceMaxReadBytes = 256 * 1024;
 export const defaultWorkspaceMaxWriteBytes = 10 * 1024 * 1024;
 export const defaultToolOutputMaxChars = 24_000;
 export const defaultToolOutputPreviewChars = 4_000;
+export const defaultHttpHost = "127.0.0.1";
+export const defaultHttpPort = 8787;
+export const defaultHttpMaxJobs = 200;
+export const defaultHttpJobTtlMs = 30 * 60 * 1000;
 
 export function resolveHomeDir(override?: string): string {
   const fromOverride = override?.trim();

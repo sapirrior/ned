@@ -8,7 +8,7 @@ export interface PendingContextItem {
   readonly messageRef: string;
   readonly text: string;
   readonly receivedAtUtc: string;
-  readonly source?: "owner_message" | "worker_event";
+  readonly source?: "owner_message";
 }
 
 export interface PendingContextInboxOptions {

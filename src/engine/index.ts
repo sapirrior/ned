@@ -1,12 +1,10 @@
 export {
   createNedToolRegistry,
-  createWorkerToolRegistry,
   wrapToolWithOutputSpillover,
 } from "./NedToolRegistry.ts";
 export type {
   NedToolContext,
   NedToolProvider,
-  WorkerToolRegistryContext,
 } from "./NedToolRegistry.ts";
 export {
   createNedEngine,
@@ -19,7 +17,6 @@ export type {
   NedEngineOptions,
   NedEngineStatus,
   NedSystemInfo,
-  NedTasksInfo,
   NedTurnOptions,
   NedTurnResult,
   PostToolContextDrain,

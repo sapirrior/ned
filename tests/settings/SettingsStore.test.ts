@@ -27,7 +27,6 @@ describe("SettingsStore", () => {
       env: {
         NED_MODEL: "openai/gpt-4.1",
         NED_EFFORT: "high",
-        NED_MEMORY_CHAR_LIMIT: "3000",
         COMPATIBLE_BASE_URL: "https://custom.compatible.example/v1",
         OPENAI_BASE_URL: "https://ignored.openai.example/v1",
       },
@@ -37,7 +36,6 @@ describe("SettingsStore", () => {
     expect(settings.channels).toEqual({});
     expect(settings.model).toBe("openai/gpt-4.1");
     expect(settings.effort).toBe("high");
-    expect(settings.memory_char_limit).toBe(3000);
     expect(settings.compatible_base_url).toBe(
       "https://custom.compatible.example/v1",
     );
@@ -71,7 +69,6 @@ describe("SettingsStore", () => {
     });
 
     const settings = reloaded.getSettings();
-    expect(settings.channels).toEqual({});
     expect(settings.model).toBe("openai/gpt-4.1");
     expect(settings.effort).toBe("low");
     expect(settings.compatible_base_url).toBeUndefined();
@@ -117,7 +114,7 @@ describe("SettingsStore", () => {
     await Promise.all([
       store.update({ model: "openai/gpt-4.1" }),
       store.update({ effort: "high" }),
-      store.update({ max_tasks: 20 }),
+      store.update({ pending_message_char_limit: 3000 }),
       store.update({
         channels: { discord: { owner_id: "123456789012345678" } },
       }),
@@ -126,7 +123,7 @@ describe("SettingsStore", () => {
     const current = store.getSettings();
     expect(current.model).toBe("openai/gpt-4.1");
     expect(current.effort).toBe("high");
-    expect(current.max_tasks).toBe(20);
+    expect(current.pending_message_char_limit).toBe(3000);
     expect(current.channels).toEqual({
       discord: { owner_id: "123456789012345678" },
     });

@@ -3,8 +3,6 @@ import { dirname } from "node:path";
 import {
   defaultAutomodModel,
   defaultEffort,
-  defaultMediaModel,
-  defaultMemoryCharLimit,
   defaultModel,
   defaultSchemaVersion,
   resolveHomeDir,
@@ -26,12 +24,6 @@ export function resolveSettingsPath(homeDir: string): string {
   return `${base}/settings.json`;
 }
 
-function parseOptionalPositiveInt(raw: string | undefined): number | undefined {
-  if (!raw) return undefined;
-  const parsed = Number.parseInt(raw.trim(), 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
-}
-
 function buildBootstrapSettings(
   env: Readonly<Record<string, string | undefined>>,
 ): NedSettings {
@@ -41,12 +33,8 @@ function buildBootstrapSettings(
     ...defaults,
     schema_version: defaultSchemaVersion,
     model: env.NED_MODEL?.trim() || defaultModel,
-    media_model: env.NED_MEDIA_MODEL?.trim() || defaultMediaModel,
     automod_model: env.NED_AUTOMOD_MODEL?.trim() || defaultAutomodModel,
     effort: env.NED_EFFORT?.trim() || defaultEffort,
-    memory_char_limit:
-      parseOptionalPositiveInt(env.NED_MEMORY_CHAR_LIMIT) ??
-      defaultMemoryCharLimit,
     ...(compatibleBaseUrl ? { compatible_base_url: compatibleBaseUrl } : {}),
   };
 

@@ -121,19 +121,8 @@ export async function runCommand(
       : cardReply("Unknown Command", "No command specified.");
   }
 
-  if (engine.isBusy && name !== "stop" && name !== "stopworkers") {
+  if (engine.isBusy && name !== "stop") {
     return undefined;
-  }
-
-  if (name === "stopworkers") {
-    const stoppedCount = engine.stopWorkers ? await engine.stopWorkers() : 0;
-    if (stoppedCount === 0) {
-      return cardReply("Stop Workers", "No background workers are running.");
-    }
-    return cardReply(
-      "Stop Workers",
-      `Stopped ${formatNumber(stoppedCount)} running worker(s).`,
-    );
   }
 
   if (name === "stop") {
@@ -167,28 +156,6 @@ export async function runCommand(
     } catch (err) {
       return cardReply(
         "Model Error",
-        err instanceof Error ? err.message : String(err),
-      );
-    }
-  }
-
-  if (name === "mediamodel") {
-    if (!arg) {
-      return cardReply(
-        "Media Model",
-        `Current media model: \`${engine.mediaModel}\``,
-      );
-    }
-
-    try {
-      const updated = await engine.setMediaModel(arg);
-      return cardReply(
-        "Media Model Updated",
-        `Media model set to \`${updated.model}\`.`,
-      );
-    } catch (err) {
-      return cardReply(
-        "Media Model Error",
         err instanceof Error ? err.message : String(err),
       );
     }
@@ -262,7 +229,6 @@ export async function runCommand(
 
     const threadValue = `${formatNumber(info.turnCount)} turns • ${formatNumber(info.totalMessages)} msgs\n${formatNumber(info.userMessages)} user • ${formatNumber(info.assistantMessages)} assistant • ${formatNumber(info.toolCalls)} tools`;
     const tokensValue = `**${formatNumber(info.usage.totalTokens)}** total\n${formatNumber(info.usage.promptTokens)} in • ${formatNumber(info.usage.completionTokens)} out${reasoning}`;
-    const memoryValue = `${formatNumber(info.memoryChars)} / ${formatNumber(info.memoryLimit)}`;
 
     const card: ReplyCard = {
       title: "Context",
@@ -270,9 +236,8 @@ export async function runCommand(
       fields: [
         { name: "Active Thread", value: threadValue, inline: true },
         { name: "Thread Tokens", value: tokensValue, inline: true },
-        { name: "Memory (chars)", value: memoryValue, inline: true },
       ],
-      footer: `Auto-compacts at 75% • History: ${formatNumber(info.historyCount)} entries`,
+      footer: `Auto-compacts at 75% • Memory: ${formatNumber(info.memoryCount)} entries`,
     };
 
     const replyLines = [
@@ -280,7 +245,6 @@ export async function runCommand(
       `Context Window: ${windowSummary}`,
       `Active Thread: ${threadValue.replace("\n", " | ")}`,
       `Thread Tokens: ${tokensValue.replace("\n", " | ")}`,
-      `Memory (chars): ${memoryValue}`,
       card.footer ?? "",
     ].filter(Boolean);
 
@@ -301,13 +265,11 @@ export async function runCommand(
 
     const homeValue = [
       `Dir: \`${info.homeDir}\``,
-      `History: ${formatNumber(info.historyCount)} entries`,
-      `Tasks: ${formatNumber(info.activeTasks)} / ${formatNumber(info.maxTasks)}`,
+      `Memory: ${formatNumber(info.memoryCount)} entries`,
     ].join("\n");
 
     const settingsLines = [
       `Model: \`${info.model}\``,
-      ...(s ? [`Media Model: \`${s.media_model}\``] : []),
       ...(s ? [`Automod Model: \`${s.automod_model}\``] : []),
       `Effort: \`${info.effort}\``,
       `Prefix: \`${prefix}\``,
@@ -317,10 +279,7 @@ export async function runCommand(
     }
     if (s) {
       settingsLines.push(
-        `Limits: MEMORY ${formatNumber(s.memory_char_limit)} • Upload ${formatBytes(s.workspace_max_upload_bytes)}`,
-      );
-      settingsLines.push(
-        `Scheduler: poll ${formatNumber(Math.round(s.task_poll_interval_ms / 1000))}s • min interval ${formatNumber(s.task_minimum_interval_minutes)}m`,
+        `Limits: Upload ${formatBytes(s.workspace_max_upload_bytes)}`,
       );
     }
 
@@ -342,138 +301,6 @@ export async function runCommand(
     };
   }
 
-  if (name === "tasks") {
-    const { tasks, maxTasks } = engine.getTasksInfo();
-    if (tasks.length === 0) {
-      return cardReply("Scheduled Tasks", "No scheduled tasks.", {
-        footer: `0 / ${formatNumber(maxTasks)} tasks`,
-      });
-    }
-
-    const sorted = [...tasks].sort(
-      (a, b) => Date.parse(a.time_utc) - Date.parse(b.time_utc),
-    );
-    const maxDisplayed = 10;
-    const shown = sorted.slice(0, maxDisplayed);
-    const describeTaskKind = (task: (typeof sorted)[number]): string => {
-      const kind = task.cron
-        ? `cron \`${task.cron}\` (${task.time_zone ?? "UTC"})`
-        : task.once
-          ? "once"
-          : "interval";
-      return task.enabled ? kind : `${kind} • paused`;
-    };
-
-    const fields: ReplyCardField[] = shown.map((task) => {
-      const prompt =
-        task.prompt.length > 160
-          ? `${task.prompt.slice(0, 157)}...`
-          : task.prompt;
-      const label = task.title ? `${task.title} (\`${task.id}\`)` : task.id;
-      const lines = [`Next: \`${task.time_utc}\``];
-      const statsParts: string[] = [];
-      if (task.run_count !== undefined && task.run_count > 0) {
-        statsParts.push(`Runs: ${formatNumber(task.run_count)}`);
-      }
-      if (task.last_run_utc) {
-        statsParts.push(`Last: \`${task.last_run_utc}\``);
-      }
-      if (statsParts.length > 0) {
-        lines.push(statsParts.join(" • "));
-      }
-      if (task.last_error) {
-        const errText =
-          task.last_error.length > 100
-            ? `${task.last_error.slice(0, 97)}...`
-            : task.last_error;
-        lines.push(`Error: ${errText}`);
-      }
-      lines.push(prompt);
-      return {
-        name: `${label} (${describeTaskKind(task)})`,
-        value: lines.join("\n"),
-        inline: false,
-      };
-    });
-
-    const footer =
-      sorted.length > maxDisplayed
-        ? `Showing ${maxDisplayed} of ${formatNumber(sorted.length)} • Limit ${formatNumber(maxTasks)}`
-        : `${formatNumber(sorted.length)} / ${formatNumber(maxTasks)} tasks`;
-
-    return {
-      text: sorted
-        .map((t) => {
-          const head = t.title ? `${t.title} (${t.id})` : t.id;
-          const runs = t.run_count ? ` [runs=${t.run_count}]` : "";
-          const last = t.last_run_utc ? ` [last=${t.last_run_utc}]` : "";
-          const err = t.last_error ? ` [err=${t.last_error}]` : "";
-          return `${head} (${describeTaskKind(t)}) @ ${t.time_utc}${runs}${last}${err}: ${t.prompt}`;
-        })
-        .join("\n"),
-      card: {
-        title: "Scheduled Tasks",
-        fields,
-        footer,
-      },
-    };
-  }
-
-  if (name === "workers") {
-    const { workers, maxWorkers, maxActiveWorkers } = engine.getWorkersInfo();
-    const activeCount = workers.filter((w) => w.status === "running").length;
-
-    if (workers.length === 0) {
-      return cardReply("Background Workers", "No background workers.", {
-        footer: `0/${formatNumber(maxActiveWorkers)} active • 0/${formatNumber(maxWorkers)} stored`,
-      });
-    }
-
-    const maxDisplayed = 10;
-    const shown = workers.slice(0, maxDisplayed);
-    const fields: ReplyCardField[] = shown.map((worker) => {
-      const promptPreview =
-        worker.prompt.length > 140
-          ? `${worker.prompt.slice(0, 137)}...`
-          : worker.prompt;
-      const lines = [
-        `Status: **${worker.status}** • Turns: ${formatNumber(worker.turn_count)} • Updated: \`${worker.updated_at_utc}\``,
-      ];
-      if (worker.last_error) {
-        const errText =
-          worker.last_error.length > 100
-            ? `${worker.last_error.slice(0, 97)}...`
-            : worker.last_error;
-        lines.push(`Error: ${errText}`);
-      }
-      lines.push(promptPreview);
-      return {
-        name: `${worker.title} (\`${worker.id}\`)`,
-        value: lines.join("\n"),
-        inline: false,
-      };
-    });
-
-    const footer =
-      workers.length > maxDisplayed
-        ? `Showing ${maxDisplayed} of ${formatNumber(workers.length)} • ${formatNumber(activeCount)}/${formatNumber(maxActiveWorkers)} active • ${formatNumber(workers.length)}/${formatNumber(maxWorkers)} stored`
-        : `${formatNumber(activeCount)}/${formatNumber(maxActiveWorkers)} active • ${formatNumber(workers.length)}/${formatNumber(maxWorkers)} stored`;
-
-    return {
-      text: workers
-        .map(
-          (w) =>
-            `${w.title} (${w.id}) [${w.status}] turns=${w.turn_count} updated=${w.updated_at_utc}`,
-        )
-        .join("\n"),
-      card: {
-        title: "Background Workers",
-        fields,
-        footer,
-      },
-    };
-  }
-
   if (name === "archive") {
     try {
       const info = await engine.getContextInfo();
@@ -487,7 +314,7 @@ export async function runCommand(
         );
       }
 
-      const capBytes = Math.min(info.maxArchiveBytes, limits.maxFileBytes);
+      const capBytes = limits.maxFileBytes;
       if (rawTotalBytes > capBytes * archivePreFlightMultiplier) {
         return cardReply(
           "Archive Too Large",

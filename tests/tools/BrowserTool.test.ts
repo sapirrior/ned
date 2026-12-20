@@ -10,7 +10,6 @@ import {
   TrustGate,
   type TrustGateSnapshot,
 } from "../../src/automod/index.ts";
-import { McpManager } from "../../src/mcp/index.ts";
 import {
   createNedToolRegistry,
   wrapToolWithOutputSpillover,
@@ -162,7 +161,6 @@ describe("BrowserTool & Browser Automod TrustGate", () => {
 
     const trustGate = new TrustGate({
       scope: "main",
-      mcpManager: new McpManager({ homeDir }),
       approvalStore: new ApprovalStore(homeDir),
       automod,
       getSnapshot: () => snapshot,
@@ -277,7 +275,6 @@ describe("BrowserTool & Browser Automod TrustGate", () => {
     expect(createDefaultSettings().browser_use).toBe(false);
     const disabledRegistry = createNedToolRegistry({
       homeDir,
-      memoryLimit: 2500,
       browserEnabled: false,
       browserManager,
       trustGate,
@@ -288,7 +285,6 @@ describe("BrowserTool & Browser Automod TrustGate", () => {
 
     const enabledRegistry = createNedToolRegistry({
       homeDir,
-      memoryLimit: 2500,
       browserEnabled: true,
       browserManager,
       trustGate,

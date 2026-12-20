@@ -241,7 +241,7 @@ describe("Auto-compaction & Compactor workflow", () => {
     expect(reopenedCtx.turnCount).toBe(2);
     expect(reopenedCtx.totalMessages).toBe(4); // summary user + ack assistant + turn2 user + turn2 assistant
 
-    const historySearch = reopened.historyDb!.search("PHOENIX-99");
+    const historySearch = reopened.memoryDb!.search("PHOENIX-99");
     expect(historySearch.length).toBeGreaterThan(0);
   });
 
