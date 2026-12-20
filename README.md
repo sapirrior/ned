@@ -6,12 +6,12 @@
 
 <p align="center">
   <strong>Your self-hosted, single-owner AI search &amp; research assistant.</strong><br />
-  Real-time multi-provider web search, deep page reading, persistent SQLite memory, and a sandboxed workspace — in one Bun process (supporting Discord &amp; Telegram DMs).
+  Real-time multi-provider web search, deep page reading, persistent SQLite memory, and a sandboxed workspace — in one Bun process (supporting Discord, Telegram &amp; WhatsApp DMs).
 </p>
 
 <p align="center">
   <img alt="Runtime: Bun" src="https://img.shields.io/badge/runtime-Bun-fd97ae?style=flat-square&labelColor=191919&logo=bun&logoColor=white" />
-  <img alt="Interface: Discord &amp; Telegram DMs" src="https://img.shields.io/badge/interface-Discord_%26_Telegram-fd97ae?style=flat-square&labelColor=191919" />
+  <img alt="Interface: Discord, Telegram &amp; WhatsApp" src="https://img.shields.io/badge/interface-Discord_%C2%B7_Telegram_%C2%B7_WhatsApp-fd97ae?style=flat-square&labelColor=191919" />
   <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache_2.0-fd97ae?style=flat-square&labelColor=191919" /></a>
   <img alt="Deploy: Single Process" src="https://img.shields.io/badge/deploy-single_process-fd97ae?style=flat-square&labelColor=191919" />
   <img alt="Status: Active Dev" src="https://img.shields.io/badge/status-active_dev-fd97ae?style=flat-square&labelColor=191919" />
@@ -66,7 +66,7 @@
 
 ```mermaid
 flowchart TB
-  you(["You (Discord / Telegram DM)"]):::pink
+  you(["You (Discord / Telegram / WhatsApp DM)"]):::pink
   channels["ChannelManager &amp; Host<br/>Reply-to · Uploads · Interrupt-and-Run"]:::dark
   ned["Ned Engine<br/>TurnCoordinator · Settings · Automod"]:::pink
   hernex["Hernex Engine<br/>AgentEngine · FileThreadStore · WebSearch"]:::pink
@@ -78,8 +78,8 @@ flowchart TB
   classDef dark fill:#191919,stroke:#fd97ae,color:#ffffff
 ```
 
-- **Single-owner by design.** Ignores servers, groups, bots, and other users — only your configured `owner_id` (Discord and/or Telegram) can talk to Ned.
-- **Secrets stay in OS env.** `NED_DISCORD_TOKEN`, `NED_TELEGRAM_TOKEN`, search API keys, and model provider API keys are never written to `settings.json`, `memory.db`, or logs.
+- **Single-owner by design.** Ignores servers, groups, bots, and other users — only your configured `owner_id` (Discord, Telegram, and/or WhatsApp) can talk to Ned.
+- **Secrets stay in OS env &amp; excluded auth files.** `NED_DISCORD_TOKEN`, `NED_TELEGRAM_TOKEN`, search API keys, and model provider API keys are never written to `settings.json`, `memory.db`, or logs (and `.whatsapp_auth` / `.approval_key` are excluded from `!archive`).
 - **No shell execution.** Ned has no terminal/bash tool and cannot access files outside `<NED_HOME>/workspace/`.
 - **Interrupt-and-run active turns.** Sending a new DM while Ned is busy safely stops the active turn on the same thread and immediately runs your new message (use `!stop` anytime to just cancel).
 
@@ -99,6 +99,8 @@ export NED_MASTER_DISCORD_ID="your-discord-user-id"
 # Or / and Telegram:
 # export NED_TELEGRAM_TOKEN="your-telegram-bot-token"
 # export NED_MASTER_TELEGRAM_ID="your-telegram-user-id"
+# Or WhatsApp (8-digit pairing code logged on first boot):
+# export NED_MASTER_WHATSAPP_ID="15551234567"
 export GEMINI_API_KEY="your-api-key"       # or OPENAI_API_KEY, ANTHROPIC_API_KEY, etc.
 export NED_MODEL="google/gemini-2.5-flash" # optional on first boot
 

@@ -2,7 +2,7 @@
 
 This guide explains how to set up **Ned** on your own machine, VPS, or cloud host, how environment variables and `settings.json` work, and how to back up or move your data.
 
-> **Supported channels:** Ned's core runtime is channel-agnostic (`ChannelAdapter`), with **Discord (DMs)** and **Telegram (DMs)** built in. You can run either one standalone or both side-by-side.
+> **Supported channels:** Ned's core runtime is channel-agnostic (`ChannelAdapter`), with **Discord (DMs)**, **Telegram (DMs)**, and **WhatsApp (DMs)** built in. You can run any one standalone or multiple side-by-side.
 
 ---
 
@@ -15,6 +15,7 @@ This guide explains how to set up **Ned** on your own machine, VPS, or cloud hos
 2. **At least one Chat Channel:**
    - **Discord:** Bot Token (`NED_DISCORD_TOKEN`) from the [Discord Developer Portal](https://discord.com/developers/applications) with **Direct Messages** enabled, plus your Discord User ID (`NED_MASTER_DISCORD_ID`).
    - **Telegram:** Bot Token (`NED_TELEGRAM_TOKEN`) from `@BotFather`, plus your numeric Telegram User ID (`NED_MASTER_TELEGRAM_ID`, e.g. from `@userinfobot`).
+   - **WhatsApp:** Your digits-only phone number with country code (`NED_MASTER_WHATSAPP_ID`, e.g. `15551234567`). On first boot, Ned logs an 8-digit pairing code—enter it in WhatsApp → **Linked Devices → Link with phone number instead**.
 3. **At least one AI Provider API Key** (for the model you plan to use), such as:
    - `OPENAI_API_KEY`
    - `ANTHROPIC_API_KEY`
@@ -138,6 +139,11 @@ Telegram channel bootstrap variables (persisted under `channels.telegram` when `
 - `NED_MASTER_TELEGRAM_ID` (required to enable the Telegram channel -> `channels.telegram.owner_id`)
 - `NED_COMMAND_PREFIX` (-> `channels.telegram.command_prefix`, default `"!"`)
 
+WhatsApp channel bootstrap variables (persisted under `channels.whatsapp` when `channels.whatsapp` is not yet in `settings.json`):
+
+- `NED_MASTER_WHATSAPP_ID` (required to enable the WhatsApp channel -> `channels.whatsapp.owner_id`, digits-only phone number with country code)
+- `NED_COMMAND_PREFIX` (-> `channels.whatsapp.command_prefix`, default `"!"`)
+
 **Important:** Once `settings.json` exists, non-secret env vars **do not override** it on restart. To change settings later, either use chat commands (`!model`, `!automodmodel`, `!effort`) or edit `settings.json` directly and restart Ned.
 
 ---
@@ -160,6 +166,10 @@ Located at `<NED_HOME>/settings.json` (permissions `0600`):
     },
     "telegram": {
       "owner_id": "987654321",
+      "command_prefix": "!"
+    },
+    "whatsapp": {
+      "owner_id": "15551234567",
       "command_prefix": "!"
     }
   },
@@ -197,6 +207,7 @@ Everything Ned stores lives in one folder (`./.ned` by default, or `NED_HOME_DIR
   settings.json       # Validated configuration (no secrets)
   model_catalog.json  # Cached models.dev context limits (refreshed every 24h)
   approvals.json      # HMAC-signed browser approval state
+  .whatsapp_auth      # WhatsApp Baileys session keys (0600, excluded from !archive)
   memory.db           # SQLite + FTS5 searchable conversation memory
   thread/             # Hernex main conversation transcript
   bin/                # Optional cached Obscura browser binary (when browser_use: true)
