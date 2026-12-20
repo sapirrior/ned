@@ -11,7 +11,7 @@
     "check": "bun check",
     "fmt": "bun fmt",
     "fmt:check": "bun fmt --check",
-    "build": "bun build src/index.ts --outdir dist --target bun",
+    "build": "bun build src/index.ts --outdir dist --target bun --external better-sqlite3",
     "test": "bun test"
   },
   "devDependencies": {
@@ -19,10 +19,13 @@
   },
   "dependencies": {
     "@amaranthic/hernex": "0.9.5",
+    "@hapi/boom": "10.0.1",
     "@modelcontextprotocol/sdk": "1.32.2",
+    "@whiskeysockets/baileys": "7.2.4",
     "discord.js": "14.28.1",
     "grammy": "1.48.0",
     "ipaddr.js": "^2.5.0",
+    "pino": "10.4.0",
     "zod": "4.6.7"
   }
 }

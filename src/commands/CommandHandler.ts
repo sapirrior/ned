@@ -75,6 +75,7 @@ async function collectHomeFileEntries(rootDir: string): Promise<{
         !relPrefix &&
         (dirent.name === "tmp" ||
           dirent.name === ".approval_key" ||
+          dirent.name === ".whatsapp_auth" ||
           dirent.name === "bin")
       ) {
         continue;
