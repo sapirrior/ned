@@ -48,14 +48,3 @@ export {
   type ContainedPathResult,
   type ResolveContainedPathOptions,
 } from "./SafePaths.ts";
-export {
-  createWebSearchAccess,
-  WebSearchAccess,
-  type WebSearchAccessOptions,
-  type WebSearchFetch,
-  type WebSearchProviderId,
-  type WebSearchQueryInput,
-  type WebSearchQueryOutput,
-  type WebSearchResultItem,
-  type WebSearchTimeFilter,
-} from "./WebSearchAccess.ts";
