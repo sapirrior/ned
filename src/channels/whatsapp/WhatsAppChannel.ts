@@ -372,7 +372,11 @@ export class WhatsAppChannel implements ChannelAdapter {
     }
 
     const remoteNumber = extractJidNumber(remoteJid);
-    if (remoteNumber !== this.config.owner_id) {
+    const altNumber = extractJidNumber(msg.key.remoteJidAlt);
+    if (
+      remoteNumber !== this.config.owner_id &&
+      altNumber !== this.config.owner_id
+    ) {
       return;
     }
 
