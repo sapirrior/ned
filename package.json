@@ -18,9 +18,10 @@
     "@types/bun": "latest"
   },
   "dependencies": {
-    "@amaranthic/hernex": "^0.9.5",
+    "@amaranthic/hernex": "0.9.5",
     "@modelcontextprotocol/sdk": "1.32.2",
     "discord.js": "14.28.1",
+    "grammy": "1.48.0",
     "ipaddr.js": "^2.5.0",
     "zod": "4.6.7"
   }

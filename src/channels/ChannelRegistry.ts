@@ -1,9 +1,11 @@
 import type { PlatformMarkdownSpec } from "../contracts/index.ts";
 import type { ChannelDescriptor } from "./ChannelFactory.ts";
 import { discordChannelDescriptor } from "./discord/index.ts";
+import { telegramChannelDescriptor } from "./telegram/index.ts";
 
 export const channelDescriptors: readonly ChannelDescriptor[] = [
   discordChannelDescriptor,
+  telegramChannelDescriptor,
 ];
 
 export function collectChannelMarkdownSpecs(
