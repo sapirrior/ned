@@ -19,14 +19,8 @@ export type {
   InboundOutcome,
   InboundReplyContext,
   ParsedCommand,
+  PlatformMarkdownSpec,
   ReplyCard,
   ReplyCardField,
 } from "./ChannelContract.ts";
 export type { TrustMessageEntry } from "./TrustContract.ts";
-export type {
-  NedWorkersInfo,
-  WorkerControl,
-  WorkerRecord,
-  WorkerReportSink,
-  WorkerStatus,
-} from "./WorkerContract.ts";

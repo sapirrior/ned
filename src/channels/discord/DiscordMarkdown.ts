@@ -1,3 +1,61 @@
+import type { PlatformMarkdownSpec } from "../../contracts/index.ts";
+
+export const discordMarkdownSpec: PlatformMarkdownSpec = {
+  platform: "discord",
+  max_message_chars: 2000,
+  supported_tokens: [
+    { name: "Bold", syntax: "**text**" },
+    { name: "Italic", syntax: "*text* or _text_" },
+    { name: "Underline", syntax: "__text__" },
+    { name: "Strikethrough", syntax: "~~text~~" },
+    { name: "Spoiler", syntax: "||text||" },
+    { name: "Inline code", syntax: "`code`" },
+    { name: "Code block", syntax: "```lang\ncode\n```" },
+    {
+      name: "Headings (H1–H3)",
+      syntax: "# H1, ## H2, ### H3",
+      notes:
+        "Must be at the start of a line followed by a space. H4+ is not supported.",
+    },
+    {
+      name: "Subtext",
+      syntax: "-# small muted text",
+      notes:
+        "Must be at the start of a line followed by a space. Great for footnotes or source notes.",
+    },
+    {
+      name: "Unordered list",
+      syntax: "- item or * item",
+      notes: "Indent 2 spaces for nested items.",
+    },
+    { name: "Ordered list", syntax: "1. item" },
+    { name: "Blockquote", syntax: "> single line\n>>> multi-line" },
+    {
+      name: "Masked link",
+      syntax: "[Display Text](https://example.com)",
+    },
+    {
+      name: "Suppress link preview",
+      syntax: "<https://example.com>",
+      notes:
+        "Angle brackets prevent Discord from generating an auto-embed preview.",
+    },
+    { name: "Escape", syntax: "\\symbol" },
+  ],
+  unsupported_tokens: [
+    "Markdown tables (| col | col |) — use bullet lists or labelled lines instead",
+    "H4–H6 headings (####, #####, ######)",
+    "Horizontal rules (---, ***)",
+    "Raw HTML tags (<br>, <div>, <u>, etc.)",
+    "Footnote syntax ([^1])",
+    "Task checkboxes (- [ ], - [x])",
+  ],
+  tips: [
+    "Wrap secondary/extra URLs in <https://...> or use [Label](<https://...>) if you want to avoid cluttered link preview embeds.",
+    "Keep replies scannable for chat; put large tables, datasets, or long reports in workspace/ and send via artifact.",
+  ],
+};
+
 const defaultTargetChunkLength = 1900;
 const discordHardMaxLength = 2000;
 

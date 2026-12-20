@@ -1,5 +1,17 @@
 import type { OutboundFile, TurnOutput } from "./TurnContract.ts";
 
+export interface PlatformMarkdownSpec {
+  readonly platform: string;
+  readonly max_message_chars: number;
+  readonly supported_tokens: readonly {
+    readonly name: string;
+    readonly syntax: string;
+    readonly notes?: string;
+  }[];
+  readonly unsupported_tokens: readonly string[];
+  readonly tips: readonly string[];
+}
+
 export interface ChannelLimits {
   /** Largest file this channel can deliver. Used to refuse oversize exports before building them. */
   readonly maxFileBytes: number;
@@ -29,6 +41,7 @@ export interface InboundMessage {
   readonly text: string;
   readonly attachments: readonly InboundAttachment[];
   readonly replyTo?: InboundReplyContext;
+  readonly platform?: string;
 }
 
 export interface InboundOutcome {
@@ -66,7 +79,7 @@ export interface CommandReply {
 export type ChannelHistoryRole =
   "user" | "assistant" | "tool_call" | "tool_result";
 
-export type ChannelHistorySource = "turn" | "tool_context" | "task" | "worker";
+export type ChannelHistorySource = "turn" | "tool_context";
 
 export interface ChannelHistoryMessage {
   readonly id: number;
@@ -94,14 +107,10 @@ export interface ChannelStatusSnapshot {
   readonly idle: boolean;
   readonly acceptsInput: boolean;
   readonly model: string;
-  readonly mediaModel?: string;
   readonly automodModel?: string;
   readonly effort: string;
   readonly turnCount: number;
-  readonly historyCount: number;
-  readonly activeTasks: number;
-  readonly maxTasks: number;
-  readonly activeWorkers: number;
+  readonly memoryCount: number;
   readonly enabledChannels?: readonly string[];
   readonly lastActiveChannel?: string | null;
 }

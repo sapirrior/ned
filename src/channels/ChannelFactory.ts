@@ -1,4 +1,7 @@
-import type { ChannelAdapter } from "../contracts/index.ts";
+import type {
+  ChannelAdapter,
+  PlatformMarkdownSpec,
+} from "../contracts/index.ts";
 
 export interface ChannelAdapterModule<TConfig> {
   createAdapter(
@@ -13,6 +16,7 @@ export interface ChannelAdapterModule<TConfig> {
  */
 export interface ChannelDescriptor<TConfig = unknown> {
   readonly id: string;
+  readonly markdownSpec?: PlatformMarkdownSpec;
   /**
    * `slice` is `settings.channels[id]` (or undefined). Returns the validated config,
    * or undefined if the channel is not configured and cannot be bootstrapped from env.

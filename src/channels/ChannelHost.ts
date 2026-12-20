@@ -12,7 +12,7 @@ import type {
   TurnOutput,
 } from "../contracts/index.ts";
 import type { TurnCoordinator } from "../engine/index.ts";
-import type { HistoryStore } from "../history/index.ts";
+import type { MemoryStore } from "../memory/index.ts";
 import { logger } from "../utils/index.ts";
 import {
   type FailedUploadRecord,
@@ -28,18 +28,18 @@ const replyPreviewChars = 300;
 export interface NedChannelHostOptions {
   readonly coordinator: TurnCoordinator;
   readonly uploads?: UploadService;
-  readonly history?: HistoryStore;
+  readonly memory?: MemoryStore;
 }
 
 export class NedChannelHost implements ChannelHost {
   private readonly coordinator: TurnCoordinator;
   private readonly uploads: UploadService | undefined;
-  private readonly history: HistoryStore | undefined;
+  private readonly memory: MemoryStore | undefined;
 
   constructor(options: NedChannelHostOptions) {
     this.coordinator = options.coordinator;
     this.uploads = options.uploads;
-    this.history = options.history;
+    this.memory = options.memory;
   }
 
   isIdle(): boolean {
@@ -122,6 +122,7 @@ export class NedChannelHost implements ChannelHost {
         prompt,
         messageRef: message.messageRef,
         output,
+        platform: message.platform,
       });
       return {
         action: outcome.action,
@@ -147,29 +148,20 @@ export class NedChannelHost implements ChannelHost {
   }
 
   getHistory(options: ChannelHistoryQuery): ChannelHistoryResult | undefined {
-    return this.history?.queryHistory(options);
+    return this.memory?.queryMemory(options);
   }
 
   getStatus(): ChannelStatusSnapshot {
     const status = this.coordinator.getStatus();
-    const tasksInfo = this.coordinator.getTasksInfo();
-    const workersInfo = this.coordinator.getWorkersInfo();
-    const activeWorkers = workersInfo.workers.filter(
-      (worker) => worker.status === "running" || worker.status === "waiting",
-    ).length;
 
     return {
       idle: this.isIdle(),
       acceptsInput: this.acceptsOwnerInput(),
       model: status.model,
-      mediaModel: this.coordinator.mediaModel,
       automodModel: this.coordinator.automodModel,
       effort: status.effort,
       turnCount: status.turnCount,
-      historyCount: status.historyCount,
-      activeTasks: tasksInfo.tasks.length,
-      maxTasks: tasksInfo.maxTasks,
-      activeWorkers,
+      memoryCount: status.memoryCount,
     };
   }
 }

@@ -3,38 +3,22 @@ import { ApprovalStore, Automod } from "../automod/index.ts";
 import {
   channelDescriptors,
   ChannelManager,
+  collectChannelMarkdownSpecs,
   NedChannelHost,
 } from "../channels/index.ts";
-import {
-  defaultAutomodModel,
-  defaultMediaModel,
-  resolveHomeDir,
-} from "../constants/index.ts";
+import { defaultAutomodModel, resolveHomeDir } from "../constants/index.ts";
 import {
   createNedEngine,
-  createWorkerToolRegistry,
   type NedEngine,
   resolveModelAndAuth,
   TurnCoordinator,
 } from "../engine/index.ts";
-import { McpManager } from "../mcp/index.ts";
 import { createSettingsStore, type SettingsStore } from "../settings/index.ts";
-import {
-  createTaskStore,
-  TaskManager,
-  type TaskStore,
-} from "../tasks/index.ts";
 import {
   type BrowserManager,
   createBrowserManager,
-  createWebSearchAccess,
   logger,
 } from "../utils/index.ts";
-import {
-  createWorkerStore,
-  WorkerManager,
-  type WorkerStore,
-} from "../workers/index.ts";
 import { UploadService, WorkspaceService } from "../workspace/index.ts";
 
 export interface ApplicationOptions {
@@ -48,10 +32,6 @@ export class Application {
   private readonly homeDir: string;
   private readonly env: Readonly<Record<string, string | undefined>>;
   private settingsStore: SettingsStore | undefined;
-  private taskStore: TaskStore | undefined;
-  private taskManager: TaskManager | undefined;
-  private workerStore: WorkerStore | undefined;
-  private workerManager: WorkerManager | undefined;
   private browserManager: BrowserManager | undefined;
   private engine: NedEngine | undefined;
   private coordinator: TurnCoordinator | undefined;
@@ -84,28 +64,14 @@ export class Application {
       maxWriteBytes: settings.workspace_max_write_bytes,
     });
     await workspaceService.ensureInitialized();
-    const webSearchAccess = createWebSearchAccess({ env: this.env });
-    this.browserManager = createBrowserManager({ homeDir: this.homeDir });
 
     const uploadService = new UploadService({
       workspace: workspaceService,
       maxUploadBytes: settings.workspace_max_upload_bytes,
     });
 
-    this.taskStore = await createTaskStore({
-      homeDir: this.homeDir,
-      maxTasks: settings.max_tasks,
-    });
+    this.browserManager = createBrowserManager({ homeDir: this.homeDir });
 
-    this.workerStore = await createWorkerStore({
-      homeDir: this.homeDir,
-      maxWorkers: settings.max_workers,
-    });
-
-    const mcpManager = new McpManager({
-      homeDir: this.homeDir,
-      env: this.env,
-    });
     const approvalStore = new ApprovalStore(this.homeDir);
     const automod = new Automod({
       resolveProvider: () => {
@@ -130,70 +96,16 @@ export class Application {
       },
     });
 
-    this.workerManager = new WorkerManager({
-      homeDir: this.homeDir,
-      store: this.workerStore,
-      maxActiveWorkers: settings.max_active_workers,
-      defaultMaxSteps: settings.worker_max_steps,
-      resolveProvider: () => {
-        const currentSettings = this.settingsStore!.getSettings();
-        const model = this.engine?.model ?? currentSettings.model;
-        const reasoning = this.engine?.effort ?? currentSettings.effort;
-        const resolved = resolveModelAndAuth(model, {
-          compatibleBaseUrl: currentSettings.compatible_base_url,
-        });
-        return {
-          modelId: resolved.modelId,
-          contextModel: resolved.configuredModelId,
-          apiKey: resolved.apiKey,
-          baseUrl: resolved.baseUrl,
-          reasoning,
-        };
-      },
-      createWorkerTools: (sink) =>
-        createWorkerToolRegistry({
-          homeDir: this.homeDir,
-          historyStore: this.engine?.historyDb,
-          webSearchAccess,
-          workspaceService,
-          maxReadBytes: settings.workspace_max_read_bytes,
-          maxUploadBytes: settings.workspace_max_upload_bytes,
-          resolveMediaProvider: () => {
-            const currentSettings = this.settingsStore!.getSettings();
-            const mediaModel =
-              this.engine?.mediaModel ?? currentSettings.media_model;
-            if (mediaModel === defaultMediaModel) {
-              return {
-                modelId: defaultMediaModel,
-                apiKey: "",
-                baseUrl: "",
-              };
-            }
-            const resolved = resolveModelAndAuth(mediaModel, {
-              compatibleBaseUrl: currentSettings.compatible_base_url,
-            });
-            return {
-              modelId: resolved.modelId,
-              apiKey: resolved.apiKey,
-              baseUrl: resolved.baseUrl,
-            };
-          },
-          reportSink: sink,
-        }),
-    });
-
     this.engine = await createNedEngine({
       homeDir: this.homeDir,
       settingsStore: this.settingsStore,
-      taskStore: this.taskStore,
-      workerControl: this.workerManager,
       workspaceService,
-      mcpManager,
       browserManager: this.browserManager,
       approvalStore,
       automod,
-      webSearchAccess,
+      markdownSpecs: collectChannelMarkdownSpecs(channelDescriptors),
     });
+
     this.coordinator = new TurnCoordinator({
       engine: this.engine,
       maxMessageChars: settings.pending_message_char_limit,
@@ -204,7 +116,7 @@ export class Application {
     const host = new NedChannelHost({
       coordinator: this.coordinator,
       uploads: uploadService,
-      history: this.engine.historyDb,
+      memory: this.engine.memoryDb,
     });
 
     const channels = new ChannelManager({
@@ -215,36 +127,8 @@ export class Application {
     });
     this.channels = channels;
 
-    this.workerManager.bindOrchestrator({
-      getPhase: () => this.coordinator!.phase,
-      hasActiveOutput: () => channels.ownerOutput() !== undefined,
-      submitBackgroundContext: (input) =>
-        this.coordinator!.submitBackgroundContext(input),
-      runWorkerWakeTurn: async (prompt) => {
-        const output = channels.ownerOutput();
-        if (!output) {
-          throw new Error("No active owner channel output.");
-        }
-        await this.coordinator!.runTurn(
-          prompt,
-          { output },
-          "worker_event",
-          "worker",
-        );
-      },
-      onIdle: (listener) => this.coordinator!.onIdle(listener),
-    });
-
     this.coordinator.onBusyChange((busy) => {
       channels.setPresenceState(busy);
-    });
-
-    this.taskManager = new TaskManager({
-      store: this.taskStore,
-      coordinator: this.coordinator,
-      getOutput: () => channels.ownerOutput(),
-      pollIntervalMs: settings.task_poll_interval_ms,
-      minimumIntervalMinutes: settings.task_minimum_interval_minutes,
     });
 
     let credentialsConfigured = false;
@@ -271,7 +155,7 @@ export class Application {
     await channels.start();
 
     const status = this.coordinator.getStatus();
-    if (status.turnCount === 0 && status.historyCount === 0) {
+    if (status.turnCount === 0 && status.memoryCount === 0) {
       await channels
         .ownerOutput()
         ?.sendText(initialGreeting)
@@ -280,11 +164,6 @@ export class Application {
             subsystem: "app",
           });
         });
-    }
-
-    if (!this.shuttingDown) {
-      await this.workerManager.start();
-      this.taskManager.start();
     }
   }
 
@@ -296,20 +175,6 @@ export class Application {
     this.shuttingDown = true;
     this.shutdownPromise = (async () => {
       logger.log(reason, { subsystem: "app" });
-
-      if (this.taskManager) {
-        this.taskManager.stop();
-      }
-
-      const workersSettled = this.workerManager
-        ? await this.workerManager.stopAll(reason)
-        : true;
-      if (!workersSettled) {
-        logger.warn(
-          "Shutdown wait timed out before all workers settled; deferring history database close.",
-          { subsystem: "app" },
-        );
-      }
 
       if (this.coordinator) {
         this.coordinator.markShuttingDown(reason);
@@ -325,7 +190,7 @@ export class Application {
           logger.info("Active turn settled", { subsystem: "app" });
         } else {
           logger.warn(
-            "Shutdown wait timed out before active turn settled; deferring history database close.",
+            "Shutdown wait timed out before active turn settled; deferring memory database close.",
             { subsystem: "app" },
           );
         }
@@ -342,16 +207,13 @@ export class Application {
       }
 
       if (this.engine) {
-        if (workersSettled && turnSettled) {
+        if (turnSettled) {
           this.engine.close();
-          logger.info("History database closed", { subsystem: "app" });
+          logger.info("Memory database closed", { subsystem: "app" });
         } else {
-          void Promise.allSettled([
-            this.workerManager?.stopAll(reason, 0) ?? Promise.resolve(true),
-            this.engine.waitForIdle(0),
-          ]).then(() => {
+          void this.engine.waitForIdle(0).then(() => {
             this.engine?.close();
-            logger.info("History database closed after deferred settlement", {
+            logger.info("Memory database closed after deferred settlement", {
               subsystem: "app",
             });
           });

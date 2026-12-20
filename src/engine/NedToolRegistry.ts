@@ -1,6 +1,7 @@
 import {
   type AgentTool,
   createWebFetchTool,
+  createWebSearchTool,
   ToolRegistry,
 } from "@amaranthic/hernex";
 import type { TrustGate } from "../automod/index.ts";
@@ -9,98 +10,43 @@ import {
   defaultToolOutputPreviewChars,
 } from "../constants/index.ts";
 import type {
+  PlatformMarkdownSpec,
   TurnOutput,
-  WorkerControl,
-  WorkerReportSink,
 } from "../contracts/index.ts";
-import type { HistoryStore } from "../history/index.ts";
-import type { McpManager } from "../mcp/index.ts";
-import type { TaskStore } from "../tasks/index.ts";
+import type { MemoryStore } from "../memory/index.ts";
 import {
   type ArtifactPayload,
   createArtifactTool,
   createBrowserTool,
-  createHistoryTool,
-  createMcpTool,
-  createMediaTool,
+  createMarkdownTool,
   createMemoryTool,
-  createSkillTool,
-  createTaskTool,
-  createTimeTool,
-  createWebSearchTool,
-  createWorkerReportTool,
-  createWorkerTool,
   createWorkspaceTool,
-  type ResolvedMediaProvider,
 } from "../tools/index.ts";
-import type { BrowserManager, WebSearchAccess } from "../utils/index.ts";
+import type { BrowserManager } from "../utils/index.ts";
 import { logger } from "../utils/index.ts";
 import { UploadService, type WorkspaceService } from "../workspace/index.ts";
 
 export interface NedToolContext {
   readonly homeDir: string;
-  readonly memoryLimit: number;
-  readonly maxReadBytes?: number;
   readonly maxUploadBytes?: number;
-  readonly minimumTaskIntervalMinutes?: number;
-  readonly historyStore?: HistoryStore;
-  readonly taskStore?: TaskStore;
-  readonly workerControl?: WorkerControl;
-  readonly mcpManager?: McpManager;
+  readonly memoryStore?: MemoryStore;
   readonly browserEnabled?: boolean;
   readonly browserManager?: BrowserManager;
   readonly trustGate?: TrustGate;
-  readonly webSearchAccess?: WebSearchAccess;
   readonly workspaceService: WorkspaceService;
-  readonly resolveMediaProvider?: () => ResolvedMediaProvider;
+  readonly markdownSpecs?: Readonly<Record<string, PlatformMarkdownSpec>>;
   readonly getActiveOutput: () => TurnOutput | undefined;
-}
-
-export interface WorkerToolRegistryContext {
-  readonly homeDir?: string;
-  readonly historyStore?: HistoryStore;
-  readonly webSearchAccess?: WebSearchAccess;
-  readonly workspaceService: WorkspaceService;
-  readonly resolveMediaProvider?: () => ResolvedMediaProvider;
-  readonly maxReadBytes?: number;
-  readonly maxUploadBytes?: number;
-  readonly reportSink: WorkerReportSink;
 }
 
 export type NedToolProvider = (ctx: NedToolContext) => readonly AgentTool[];
 
 const coreToolProviders: readonly NedToolProvider[] = [
   (ctx) => [
-    createWebSearchTool({ access: ctx.webSearchAccess }),
+    createWebSearchTool(),
     createWebFetchTool(),
+    createMarkdownTool(ctx.markdownSpecs),
   ],
-  (ctx) => [
-    createMemoryTool({
-      homeDir: ctx.homeDir,
-      memoryLimit: ctx.memoryLimit,
-    }),
-  ],
-  (ctx) => (ctx.historyStore ? [createHistoryTool(ctx.historyStore)] : []),
-  () => [createTimeTool()],
-  (ctx) =>
-    ctx.taskStore
-      ? [
-          createTaskTool({
-            store: ctx.taskStore,
-            minimumIntervalMinutes: ctx.minimumTaskIntervalMinutes,
-          }),
-        ]
-      : [],
-  (ctx) => (ctx.workerControl ? [createWorkerTool(ctx.workerControl)] : []),
-  (ctx) =>
-    ctx.mcpManager && ctx.trustGate
-      ? [
-          createMcpTool({
-            mcpManager: ctx.mcpManager,
-            trustGate: ctx.trustGate,
-          }),
-        ]
-      : [],
+  (ctx) => (ctx.memoryStore ? [createMemoryTool(ctx.memoryStore)] : []),
   (ctx) =>
     ctx.browserEnabled && ctx.browserManager && ctx.trustGate
       ? [
@@ -112,22 +58,6 @@ const coreToolProviders: readonly NedToolProvider[] = [
         ]
       : [],
   (ctx) => [createWorkspaceTool(ctx.workspaceService)],
-  (ctx) => [
-    createSkillTool({
-      homeDir: ctx.homeDir,
-      maxReadBytes: ctx.maxReadBytes,
-    }),
-  ],
-  (ctx) =>
-    ctx.resolveMediaProvider
-      ? [
-          createMediaTool({
-            workspace: ctx.workspaceService,
-            maxBytes: ctx.maxUploadBytes,
-            resolveProvider: ctx.resolveMediaProvider,
-          }),
-        ]
-      : [],
   (ctx) => [
     createArtifactTool({
       workspace: ctx.workspaceService,
@@ -156,8 +86,6 @@ const preservedSpilloverFields = [
   "current_url",
   "current_title",
   "is_error",
-  "server_id",
-  "tool_name",
   "provider",
 ] as const;
 
@@ -261,43 +189,6 @@ export function createNedToolRegistry(
       );
     }
   }
-
-  return registry;
-}
-
-export function createWorkerToolRegistry(
-  ctx: WorkerToolRegistryContext,
-): ToolRegistry {
-  const registry = new ToolRegistry({ includeDefaults: false });
-  const register = (tool: AgentTool): void => {
-    registry.register(wrapToolWithOutputSpillover(tool, ctx.workspaceService));
-  };
-
-  register(createWebSearchTool({ access: ctx.webSearchAccess }));
-  register(createWebFetchTool());
-  if (ctx.historyStore) {
-    register(createHistoryTool(ctx.historyStore));
-  }
-  register(createTimeTool());
-  register(createWorkspaceTool(ctx.workspaceService));
-  if (ctx.homeDir) {
-    register(
-      createSkillTool({
-        homeDir: ctx.homeDir,
-        maxReadBytes: ctx.maxReadBytes,
-      }),
-    );
-  }
-  if (ctx.resolveMediaProvider) {
-    register(
-      createMediaTool({
-        workspace: ctx.workspaceService,
-        maxBytes: ctx.maxUploadBytes,
-        resolveProvider: ctx.resolveMediaProvider,
-      }),
-    );
-  }
-  register(createWorkerReportTool(ctx.reportSink));
 
   return registry;
 }

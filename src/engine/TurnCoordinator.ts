@@ -1,13 +1,12 @@
 import type { AgentReasoningLevel } from "@amaranthic/hernex";
-import type { NedWorkersInfo, TurnOutput } from "../contracts/index.ts";
-import type { HistorySource } from "../history/index.ts";
+import type { TurnOutput } from "../contracts/index.ts";
+import type { MemorySource } from "../memory/index.ts";
 import { logger } from "../utils/index.ts";
 import { formatInjectedContextXml } from "../prompts/index.ts";
 import type {
   NedContextInfo,
   NedEngineStatus,
   NedSystemInfo,
-  NedTasksInfo,
   NedTurnOptions,
   NedTurnResult,
   ResolvedProviderCheck,
@@ -18,7 +17,7 @@ import {
   type PendingContextItem,
 } from "./PendingContextInbox.ts";
 
-export type TurnTrigger = "owner_message" | "scheduled_task" | "worker_event";
+export type TurnTrigger = "owner_message";
 
 export type TurnPhase =
   | "idle"
@@ -87,10 +86,6 @@ export class TurnCoordinator implements TurnDispatcher {
     return this.engine.model;
   }
 
-  get mediaModel(): string {
-    return this.engine.mediaModel;
-  }
-
   get automodModel(): string {
     return this.engine.automodModel ?? "";
   }
@@ -113,19 +108,6 @@ export class TurnCoordinator implements TurnDispatcher {
 
   getSystemInfo(): NedSystemInfo {
     return this.engine.getSystemInfo();
-  }
-
-  getTasksInfo(): NedTasksInfo {
-    return this.engine.getTasksInfo();
-  }
-
-  getWorkersInfo(): NedWorkersInfo {
-    return this.engine.getWorkersInfo();
-  }
-
-  async stopWorkers(): Promise<number> {
-    if (!this.engine.stopWorkers) return 0;
-    return await this.engine.stopWorkers();
   }
 
   onIdle(listener: () => void): () => void {
@@ -154,35 +136,11 @@ export class TurnCoordinator implements TurnDispatcher {
     }
   }
 
-  submitBackgroundContext(input: {
-    readonly messageRef: string;
-    readonly text: string;
-    readonly dedupKey: string;
-  }): boolean {
-    if (this.shuttingDown || this.currentPhase !== "tool_executing") {
-      return false;
-    }
-    const submitted = this.inbox.submit({
-      messageRef: input.messageRef,
-      text: input.text,
-      dedupKey: input.dedupKey,
-      source: "worker_event",
-    });
-    return submitted.accepted;
-  }
-
   async setModel(model: string): Promise<ResolvedProviderCheck> {
     if (this.isBusy) {
       throw new Error("Cannot change model while a turn is running.");
     }
     return await this.engine.setModel(model);
-  }
-
-  async setMediaModel(model: string): Promise<ResolvedProviderCheck> {
-    if (this.isBusy) {
-      throw new Error("Cannot change media model while a turn is running.");
-    }
-    return await this.engine.setMediaModel(model);
   }
 
   async setAutomodModel(model: string): Promise<ResolvedProviderCheck> {
@@ -230,7 +188,7 @@ export class TurnCoordinator implements TurnDispatcher {
     userPrompt: string,
     options: NedTurnOptions,
     trigger: TurnTrigger = "owner_message",
-    historySource: HistorySource = "turn",
+    memorySource: MemorySource = "turn",
   ): Promise<NedTurnResult> {
     if (this.shuttingDown || this.currentPhase === "shutting_down") {
       throw new Error("Application is shutting down.");
@@ -248,7 +206,7 @@ export class TurnCoordinator implements TurnDispatcher {
 
     const wiredOptions: NedTurnOptions = {
       ...options,
-      historySource,
+      memorySource,
       onToolStarted: (callId) => {
         if (!this.shuttingDown) {
           this.currentPhase = "tool_executing";
@@ -318,6 +276,7 @@ export class TurnCoordinator implements TurnDispatcher {
     readonly prompt: string;
     readonly messageRef: string;
     readonly output: TurnOutput;
+    readonly platform?: string;
   }): Promise<SubmitContextOutcome> {
     if (this.shuttingDown || this.currentPhase === "shutting_down") {
       return { action: "ignored", reason: "shutting_down" };
@@ -351,6 +310,7 @@ export class TurnCoordinator implements TurnDispatcher {
       {
         output: options.output,
         messageRef: options.messageRef,
+        platform: options.platform,
       },
       "owner_message",
       "turn",

@@ -19,30 +19,22 @@ import {
 import {
   defaultAutomodModel,
   defaultEffort,
-  defaultMaxActiveWorkers,
-  defaultMaxTasks,
-  defaultMaxWorkers,
-  defaultMediaModel,
-  defaultMemoryCharLimit,
   defaultModel,
   defaultWorkspaceMaxReadBytes,
-  defaultWorkspaceMaxUploadBytes,
   defaultWorkspaceMaxWriteBytes,
   resolveHomeDir,
 } from "../constants/index.ts";
 import type {
-  NedWorkersInfo,
+  PlatformMarkdownSpec,
   TrustMessageEntry,
   TurnOutput,
-  WorkerControl,
 } from "../contracts/index.ts";
 import {
-  createHistoryStore,
-  type HistoryEntryInput,
-  type HistorySource,
-  type HistoryStore,
-} from "../history/index.ts";
-import { McpManager } from "../mcp/index.ts";
+  createMemoryStore,
+  type MemoryEntryInput,
+  type MemorySource,
+  type MemoryStore,
+} from "../memory/index.ts";
 import {
   BrowserManager,
   createBrowserManager,
@@ -50,7 +42,6 @@ import {
   findModelContextLimit,
   logger,
   maybeCompactThread,
-  type WebSearchAccess,
 } from "../utils/index.ts";
 import { buildSystemPrompt, formatPreTurnContext } from "../prompts/index.ts";
 import {
@@ -58,14 +49,6 @@ import {
   type NedSettings,
   type SettingsStore,
 } from "../settings/index.ts";
-import type { TaskRecord, TaskStore } from "../tasks/index.ts";
-import {
-  ensureMemoryFile,
-  ensureUserSkillsDir,
-  listSkillSummaries,
-  readMemory,
-  type ResolvedMediaProvider,
-} from "../tools/index.ts";
 import { WorkspaceService } from "../workspace/index.ts";
 import {
   createNedToolRegistry,
@@ -81,24 +64,19 @@ import {
 export interface NedEngineOptions {
   readonly homeDir?: string;
   readonly model?: string;
-  readonly mediaModel?: string;
   readonly automodModel?: string;
   readonly effort?: AgentReasoningLevel;
-  readonly memoryLimit?: number;
   readonly maxSteps?: number;
   readonly providerConfig?: ProviderConfigMap;
   readonly baseInstructions?: string;
-  readonly historyStore?: HistoryStore;
+  readonly memoryStore?: MemoryStore;
   readonly settingsStore?: SettingsStore;
   readonly threadStore?: FileThreadStore;
-  readonly taskStore?: TaskStore;
-  readonly workerControl?: WorkerControl;
   readonly workspaceService?: WorkspaceService;
-  readonly mcpManager?: McpManager;
   readonly browserManager?: BrowserManager;
   readonly approvalStore?: ApprovalStore;
   readonly automod?: Automod;
-  readonly webSearchAccess?: WebSearchAccess;
+  readonly markdownSpecs?: Readonly<Record<string, PlatformMarkdownSpec>>;
   readonly extraToolProviders?: readonly NedToolProvider[];
   readonly initialMessages?: readonly ModelMessage[];
   readonly initialTurnCount?: number;
@@ -109,7 +87,7 @@ export interface NedEngineStatus {
   readonly effort: AgentReasoningLevel;
   readonly isBusy: boolean;
   readonly turnCount: number;
-  readonly historyCount: number;
+  readonly memoryCount: number;
   readonly homeDir: string;
 }
 
@@ -133,7 +111,8 @@ export interface PostToolContextDrain {
 export interface NedTurnOptions {
   readonly output: TurnOutput;
   readonly messageRef?: string;
-  readonly historySource?: HistorySource;
+  readonly platform?: string;
+  readonly memorySource?: MemorySource;
   readonly onToolStarted?: (callId: string) => void;
   readonly onToolFinished?: (callId: string) => void;
   readonly onDrainPostToolContext?: () => PostToolContextDrain | undefined;
@@ -148,13 +127,8 @@ export interface NedContextInfo {
   readonly assistantMessages: number;
   readonly toolCalls: number;
   readonly totalMessages: number;
-  readonly historyCount: number;
-  readonly activeTasks: number;
-  readonly maxTasks: number;
-  readonly memoryChars: number;
-  readonly memoryLimit: number;
+  readonly memoryCount: number;
   readonly homeDir: string;
-  readonly maxArchiveBytes: number;
   readonly contextLimit: number | null;
   readonly estimatedContextTokens: number;
   readonly usage: StepTokenUsage;
@@ -165,9 +139,7 @@ export interface NedSystemInfo {
   readonly model: string;
   readonly effort: AgentReasoningLevel;
   readonly settings: NedSettings | null;
-  readonly historyCount: number;
-  readonly activeTasks: number;
-  readonly maxTasks: number;
+  readonly memoryCount: number;
   readonly platform: string;
   readonly arch: string;
   readonly bunVersion: string;
@@ -176,26 +148,16 @@ export interface NedSystemInfo {
   readonly rssBytes: number;
 }
 
-export interface NedTasksInfo {
-  readonly tasks: readonly TaskRecord[];
-  readonly maxTasks: number;
-}
-
 export interface TurnDispatcher {
   readonly isBusy: boolean;
   readonly model: string;
-  readonly mediaModel: string;
   readonly automodModel?: string;
   readonly effort: AgentReasoningLevel;
   getHomeDir(): string;
   getStatus(): NedEngineStatus;
   getContextInfo(): Promise<NedContextInfo>;
   getSystemInfo(): NedSystemInfo;
-  getTasksInfo(): NedTasksInfo;
-  getWorkersInfo(): NedWorkersInfo;
-  stopWorkers?(): Promise<number>;
   setModel(model: string): Promise<ResolvedProviderCheck>;
-  setMediaModel(model: string): Promise<ResolvedProviderCheck>;
   setAutomodModel?(model: string): Promise<ResolvedProviderCheck>;
   setEffort(effort: AgentReasoningLevel): Promise<void>;
   resetChat(): Promise<void>;
@@ -213,24 +175,19 @@ export function resolveThreadHomeDir(homeDir: string): string {
 export class NedEngine implements TurnDispatcher {
   private engine: AgentEngine;
   private readonly homeDir: string;
-  private readonly memoryLimit: number;
   private readonly maxSteps: number | undefined;
   private readonly baseInstructions: string;
   private readonly providerConfig: ProviderConfigMap | undefined;
-  private readonly history: HistoryStore | undefined;
+  private readonly memory: MemoryStore | undefined;
   private readonly settings: SettingsStore | undefined;
-  private readonly taskStore: TaskStore | undefined;
-  private readonly workerControl: WorkerControl | undefined;
   private readonly threads: FileThreadStore;
   private readonly workspace: WorkspaceService;
-  private readonly mcpManager: McpManager;
   private readonly browserManager: BrowserManager;
   private readonly approvalStore: ApprovalStore;
   private readonly automod: Automod;
   private readonly trustGate: TrustGate;
   private readonly tools: ToolRegistry;
   private currentModel: string;
-  private currentMediaModel: string;
   private currentAutomodModel: string;
   private currentEffort: AgentReasoningLevel;
   private lastStepTokens: number | undefined;
@@ -240,9 +197,9 @@ export class NedEngine implements TurnDispatcher {
   private activePostToolDrainer:
     (() => PostToolContextDrain | undefined) | undefined;
   private pendingInjectedHistoryItems: readonly PendingContextItem[] = [];
-  private activeTurnOrigin: "turn" | "task" | "worker" = "turn";
   private activeTurnUserPrompt: string | undefined;
   private activeTurnMessageRef: string | undefined;
+  private activeTurnPlatform: string | undefined;
   private activeTurnStartedAtUtc: string | undefined;
   private activeLatestAssistantText: string | undefined;
   private activeAbortReason: string | null = null;
@@ -253,16 +210,10 @@ export class NedEngine implements TurnDispatcher {
     this.homeDir = options.homeDir ?? resolveHomeDir();
     this.settings = options.settingsStore;
     const persisted = this.settings?.getSettings();
-    this.memoryLimit =
-      options.memoryLimit ??
-      persisted?.memory_char_limit ??
-      defaultMemoryCharLimit;
     this.maxSteps = options.maxSteps;
     this.baseInstructions = options.baseInstructions ?? buildSystemPrompt();
     this.providerConfig = options.providerConfig;
-    this.history = options.historyStore;
-    this.taskStore = options.taskStore;
-    this.workerControl = options.workerControl;
+    this.memory = options.memoryStore;
     this.threads =
       options.threadStore ??
       new FileThreadStore({ home: resolveThreadHomeDir(this.homeDir) });
@@ -277,14 +228,10 @@ export class NedEngine implements TurnDispatcher {
       });
 
     this.currentModel = options.model ?? persisted?.model ?? defaultModel;
-    this.currentMediaModel =
-      options.mediaModel ?? persisted?.media_model ?? defaultMediaModel;
     this.currentAutomodModel =
       options.automodModel ?? persisted?.automod_model ?? defaultAutomodModel;
     this.currentEffort = options.effort ?? persisted?.effort ?? defaultEffort;
 
-    this.mcpManager =
-      options.mcpManager ?? new McpManager({ homeDir: this.homeDir });
     this.browserManager =
       options.browserManager ?? createBrowserManager({ homeDir: this.homeDir });
     this.approvalStore =
@@ -296,7 +243,6 @@ export class NedEngine implements TurnDispatcher {
       });
     this.trustGate = new TrustGate({
       scope: mainThreadId,
-      mcpManager: this.mcpManager,
       approvalStore: this.approvalStore,
       automod: this.automod,
       getSnapshot: () => this.getTrustGateSnapshot(),
@@ -305,20 +251,13 @@ export class NedEngine implements TurnDispatcher {
     this.tools = createNedToolRegistry(
       {
         homeDir: this.homeDir,
-        memoryLimit: this.memoryLimit,
-        maxReadBytes: persisted?.workspace_max_read_bytes,
         maxUploadBytes: persisted?.workspace_max_upload_bytes,
-        minimumTaskIntervalMinutes: persisted?.task_minimum_interval_minutes,
-        historyStore: this.history,
-        taskStore: options.taskStore,
-        workerControl: options.workerControl,
-        mcpManager: this.mcpManager,
+        memoryStore: this.memory,
         browserEnabled: persisted?.browser_use ?? false,
         browserManager: this.browserManager,
         trustGate: this.trustGate,
-        webSearchAccess: options.webSearchAccess,
         workspaceService: this.workspace,
-        resolveMediaProvider: () => this.resolveMediaProvider(),
+        markdownSpecs: options.markdownSpecs,
         getActiveOutput: () => this.activeOutput,
       },
       options.extraToolProviders,
@@ -370,15 +309,10 @@ export class NedEngine implements TurnDispatcher {
         hooks: {
           onAuthorizeTool: async () => ({ decision: "allow" }),
           onBeforeTurn: async () => {
-            const [memory, skills] = await Promise.all([
-              readMemory(this.homeDir),
-              listSkillSummaries({ homeDir: this.homeDir }).catch(() => []),
-            ]);
             return {
               injectedInstructions: formatPreTurnContext(
-                memory,
-                this.memoryLimit,
-                skills,
+                new Date(),
+                this.activeTurnPlatform,
               ),
             };
           },
@@ -421,10 +355,6 @@ export class NedEngine implements TurnDispatcher {
     return this.currentModel;
   }
 
-  get mediaModel(): string {
-    return this.currentMediaModel;
-  }
-
   get automodModel(): string {
     return this.currentAutomodModel;
   }
@@ -433,8 +363,8 @@ export class NedEngine implements TurnDispatcher {
     return this.currentEffort;
   }
 
-  get historyDb(): HistoryStore | undefined {
-    return this.history;
+  get memoryDb(): MemoryStore | undefined {
+    return this.memory;
   }
 
   get settingsDb(): SettingsStore | undefined {
@@ -455,39 +385,6 @@ export class NedEngine implements TurnDispatcher {
     return {
       model: resolved.configuredModelId,
       provider: resolved.provider,
-      baseUrl: resolved.baseUrl,
-    };
-  }
-
-  async setMediaModel(model: string): Promise<ResolvedProviderCheck> {
-    const resolved = resolveModelAndAuth(model, {
-      providerConfig: this.providerConfig,
-      compatibleBaseUrl: this.settings?.getSettings().compatible_base_url,
-    });
-    this.currentMediaModel = resolved.modelId;
-    await this.settings?.update({ media_model: resolved.modelId });
-    return {
-      model: resolved.modelId,
-      provider: resolved.provider,
-      baseUrl: resolved.baseUrl,
-    };
-  }
-
-  private resolveMediaProvider(): ResolvedMediaProvider {
-    if (this.currentMediaModel === defaultMediaModel) {
-      return {
-        modelId: defaultMediaModel,
-        apiKey: "",
-        baseUrl: "",
-      };
-    }
-    const resolved = resolveModelAndAuth(this.currentMediaModel, {
-      providerConfig: this.providerConfig,
-      compatibleBaseUrl: this.settings?.getSettings().compatible_base_url,
-    });
-    return {
-      modelId: resolved.modelId,
-      apiKey: resolved.apiKey,
       baseUrl: resolved.baseUrl,
     };
   }
@@ -529,8 +426,8 @@ export class NedEngine implements TurnDispatcher {
     const ownerMessages: TrustMessageEntry[] = [];
     let lastAssistantText: string | undefined;
 
-    const authMinId = this.history?.getAuthResetMinId() ?? 0;
-    const rows = (this.history?.readRange({ limit: 80 }) ?? []).filter(
+    const authMinId = this.memory?.getAuthResetMinId() ?? 0;
+    const rows = (this.memory?.readRange({ limit: 80 }) ?? []).filter(
       (row) => row.id > authMinId,
     );
     for (const row of rows) {
@@ -557,10 +454,7 @@ export class NedEngine implements TurnDispatcher {
     }
 
     if (this.running) {
-      if (
-        this.activeTurnOrigin === "turn" &&
-        this.activeTurnUserPrompt?.trim()
-      ) {
+      if (this.activeTurnUserPrompt?.trim()) {
         const at = this.activeTurnStartedAtUtc ?? new Date().toISOString();
         const key = this.activeTurnMessageRef
           ? `ref:${this.activeTurnMessageRef}`
@@ -596,14 +490,8 @@ export class NedEngine implements TurnDispatcher {
 
     return {
       capturedAtUtc: new Date().toISOString(),
-      originSource: this.running ? this.activeTurnOrigin : "turn",
+      originSource: "turn",
       ownerMessages: Array.from(dedupedByKey.values()).slice(-20),
-      ...((this.activeLatestAssistantText ?? lastAssistantText)
-        ? {
-            latestAssistantProposal:
-              this.activeLatestAssistantText ?? lastAssistantText,
-          }
-        : {}),
     };
   }
 
@@ -618,7 +506,7 @@ export class NedEngine implements TurnDispatcher {
     }
     await this.threads.deleteThread(mainThreadId);
     await this.approvalStore.clearScope(mainThreadId);
-    this.history?.markAuthResetBoundary();
+    this.memory?.markAuthResetBoundary();
     await this.threads.createThread({
       id: mainThreadId,
       workingDirectory: this.homeDir,
@@ -662,9 +550,8 @@ export class NedEngine implements TurnDispatcher {
   }
 
   async getContextInfo(): Promise<NedContextInfo> {
-    const [threadMeta, memory, contextLimit] = await Promise.all([
+    const [threadMeta, contextLimit] = await Promise.all([
       this.threads.getThread(mainThreadId),
-      readMemory(this.homeDir),
       findModelContextLimit(this.currentModel, { homeDir: this.homeDir }).catch(
         () => null,
       ),
@@ -694,8 +581,6 @@ export class NedEngine implements TurnDispatcher {
       totalTokens: 0,
     };
 
-    const persisted = this.settings?.getSettings();
-
     return {
       model: this.currentModel,
       effort: this.currentEffort,
@@ -705,15 +590,8 @@ export class NedEngine implements TurnDispatcher {
       assistantMessages,
       toolCalls,
       totalMessages: this.engine.messages.length,
-      historyCount: this.history?.count() ?? 0,
-      activeTasks: this.taskStore?.list().length ?? 0,
-      maxTasks:
-        this.taskStore?.limit ?? persisted?.max_tasks ?? defaultMaxTasks,
-      memoryChars: memory.length,
-      memoryLimit: this.memoryLimit,
+      memoryCount: this.memory?.count() ?? 0,
       homeDir: this.homeDir,
-      maxArchiveBytes:
-        persisted?.workspace_max_upload_bytes ?? defaultWorkspaceMaxUploadBytes,
       contextLimit,
       estimatedContextTokens: this.getCurrentContextTokens(),
       usage,
@@ -726,7 +604,7 @@ export class NedEngine implements TurnDispatcher {
       effort: this.currentEffort,
       isBusy: this.running,
       turnCount: this.engine.currentTurn,
-      historyCount: this.history?.count() ?? 0,
+      memoryCount: this.memory?.count() ?? 0,
       homeDir: this.homeDir,
     };
   }
@@ -738,10 +616,7 @@ export class NedEngine implements TurnDispatcher {
       model: this.currentModel,
       effort: this.currentEffort,
       settings: persisted,
-      historyCount: this.history?.count() ?? 0,
-      activeTasks: this.taskStore?.list().length ?? 0,
-      maxTasks:
-        this.taskStore?.limit ?? persisted?.max_tasks ?? defaultMaxTasks,
+      memoryCount: this.memory?.count() ?? 0,
       platform: process.platform,
       arch: process.arch,
       bunVersion: Bun.version,
@@ -749,42 +624,6 @@ export class NedEngine implements TurnDispatcher {
       uptimeSeconds: process.uptime(),
       rssBytes: process.memoryUsage().rss,
     };
-  }
-
-  getTasksInfo(): NedTasksInfo {
-    const persisted = this.settings?.getSettings();
-    return {
-      tasks: this.taskStore?.list() ?? [],
-      maxTasks:
-        this.taskStore?.limit ?? persisted?.max_tasks ?? defaultMaxTasks,
-    };
-  }
-
-  getWorkersInfo(): NedWorkersInfo {
-    const persisted = this.settings?.getSettings();
-    return {
-      workers: this.workerControl?.list() ?? [],
-      maxWorkers:
-        this.workerControl?.maxWorkers ??
-        persisted?.max_workers ??
-        defaultMaxWorkers,
-      maxActiveWorkers:
-        this.workerControl?.maxActiveWorkers ??
-        persisted?.max_active_workers ??
-        defaultMaxActiveWorkers,
-    };
-  }
-
-  async stopWorkers(): Promise<number> {
-    if (!this.workerControl) return 0;
-    const running = this.workerControl
-      .list()
-      .filter((worker) => worker.status === "running");
-    if (running.length === 0) return 0;
-    await Promise.allSettled(
-      running.map((worker) => this.workerControl!.stop(worker.id)),
-    );
-    return running.length;
   }
 
   private isExpectedAbort(err: unknown): boolean {
@@ -828,7 +667,7 @@ export class NedEngine implements TurnDispatcher {
     if (this.closed) return;
     this.closed = true;
     void this.browserManager.terminateSession("Ned engine closing.");
-    this.history?.close();
+    this.memory?.close();
   }
 
   async runTurn(
@@ -851,14 +690,9 @@ export class NedEngine implements TurnDispatcher {
     this.activeOutput = options.output;
     this.activePostToolDrainer = options.onDrainPostToolContext;
     this.pendingInjectedHistoryItems = [];
-    this.activeTurnOrigin =
-      options.historySource === "task"
-        ? "task"
-        : options.historySource === "worker"
-          ? "worker"
-          : "turn";
     this.activeTurnUserPrompt = userPrompt;
     this.activeTurnMessageRef = options.messageRef;
+    this.activeTurnPlatform = options.platform;
     this.activeTurnStartedAtUtc = new Date().toISOString();
     this.activeLatestAssistantText = undefined;
     const executeTurn = (async (): Promise<NedTurnResult> => {
@@ -866,12 +700,12 @@ export class NedEngine implements TurnDispatcher {
       let finishReason: TurnFinishReason = "error";
       let usage: StepTokenUsage | undefined;
       let hadFatalError = false;
-      const turnEntries: HistoryEntryInput[] = [
+      const turnEntries: MemoryEntryInput[] = [
         {
           role: "user",
           content: userPrompt,
           messageRef: options.messageRef ?? null,
-          source: options.historySource ?? "turn",
+          source: options.memorySource ?? "turn",
         },
       ];
 
@@ -978,8 +812,7 @@ export class NedEngine implements TurnDispatcher {
                   role: "user",
                   content: item.text,
                   messageRef: item.messageRef,
-                  source:
-                    item.source === "worker_event" ? "worker" : "tool_context",
+                  source: "tool_context",
                 });
               }
               this.pendingInjectedHistoryItems = [];
@@ -1027,13 +860,13 @@ export class NedEngine implements TurnDispatcher {
 
         let savedToHistory = false;
         if (
-          this.history &&
+          this.memory &&
           !this.closed &&
           turnCompleted &&
           !hadFatalError &&
           turnEntries.length > 1
         ) {
-          this.history.appendEntries(turnEntries);
+          this.memory.appendEntries(turnEntries);
           savedToHistory = true;
         }
 
@@ -1046,9 +879,9 @@ export class NedEngine implements TurnDispatcher {
         this.activeOutput = undefined;
         this.activePostToolDrainer = undefined;
         this.pendingInjectedHistoryItems = [];
-        this.activeTurnOrigin = "turn";
         this.activeTurnUserPrompt = undefined;
         this.activeTurnMessageRef = undefined;
+        this.activeTurnPlatform = undefined;
         this.activeTurnStartedAtUtc = undefined;
         this.activeLatestAssistantText = undefined;
         this.activeTurnPromise = undefined;
@@ -1066,10 +899,8 @@ export async function createNedEngine(
   options: NedEngineOptions = {},
 ): Promise<NedEngine> {
   const homeDir = options.homeDir ?? resolveHomeDir();
-  await ensureMemoryFile(homeDir);
-  await ensureUserSkillsDir(homeDir);
 
-  const store = options.historyStore ?? (await createHistoryStore({ homeDir }));
+  const store = options.memoryStore ?? (await createMemoryStore({ homeDir }));
   const settings =
     options.settingsStore ?? (await createSettingsStore({ homeDir }));
   const persisted = settings.getSettings();
@@ -1102,7 +933,7 @@ export async function createNedEngine(
   return new NedEngine({
     ...options,
     homeDir,
-    historyStore: store,
+    memoryStore: store,
     settingsStore: settings,
     threadStore: threads,
     workspaceService: workspace,

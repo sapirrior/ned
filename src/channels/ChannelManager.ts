@@ -132,7 +132,10 @@ export class ChannelManager {
       isIdle: () => this.host.isIdle(),
       acceptsOwnerInput: () => this.host.acceptsOwnerInput(),
       submitOwnerMessage: async (message, output) => {
-        const outcome = await this.host.submitOwnerMessage(message, output);
+        const outcome = await this.host.submitOwnerMessage(
+          { ...message, platform: message.platform ?? channelId },
+          output,
+        );
         if (outcome.action === "started" || outcome.action === "injected") {
           this.lastActiveChannelId = channelId;
         }
