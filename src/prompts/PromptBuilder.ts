@@ -9,16 +9,8 @@ export function escapeXmlText(value: string): string {
     .replace(/'/g, "&apos;");
 }
 
-export function formatPreTurnContext(
-  now: Date = new Date(),
-  platform?: string,
-): string {
-  const lines = [`Current UTC time: ${now.toISOString()}`];
-  const normalizedPlatform = platform?.trim().toLowerCase();
-  if (normalizedPlatform) {
-    lines.push(`Active channel platform: ${normalizedPlatform}`);
-  }
-  return lines.join("\n");
+export function formatPreTurnContext(now: Date = new Date()): string {
+  return `Current UTC time: ${now.toISOString()}`;
 }
 
 export function formatInjectedContextXml(

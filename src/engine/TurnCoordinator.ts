@@ -276,7 +276,6 @@ export class TurnCoordinator implements TurnDispatcher {
     readonly prompt: string;
     readonly messageRef: string;
     readonly output: TurnOutput;
-    readonly platform?: string;
   }): Promise<SubmitContextOutcome> {
     if (this.shuttingDown || this.currentPhase === "shutting_down") {
       return { action: "ignored", reason: "shutting_down" };
@@ -310,7 +309,6 @@ export class TurnCoordinator implements TurnDispatcher {
       {
         output: options.output,
         messageRef: options.messageRef,
-        platform: options.platform,
       },
       "owner_message",
       "turn",

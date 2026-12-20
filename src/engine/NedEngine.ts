@@ -111,7 +111,6 @@ export interface PostToolContextDrain {
 export interface NedTurnOptions {
   readonly output: TurnOutput;
   readonly messageRef?: string;
-  readonly platform?: string;
   readonly memorySource?: MemorySource;
   readonly onToolStarted?: (callId: string) => void;
   readonly onToolFinished?: (callId: string) => void;
@@ -199,7 +198,6 @@ export class NedEngine implements TurnDispatcher {
   private pendingInjectedHistoryItems: readonly PendingContextItem[] = [];
   private activeTurnUserPrompt: string | undefined;
   private activeTurnMessageRef: string | undefined;
-  private activeTurnPlatform: string | undefined;
   private activeTurnStartedAtUtc: string | undefined;
   private activeLatestAssistantText: string | undefined;
   private activeAbortReason: string | null = null;
@@ -310,10 +308,7 @@ export class NedEngine implements TurnDispatcher {
           onAuthorizeTool: async () => ({ decision: "allow" }),
           onBeforeTurn: async () => {
             return {
-              injectedInstructions: formatPreTurnContext(
-                new Date(),
-                this.activeTurnPlatform,
-              ),
+              injectedInstructions: formatPreTurnContext(),
             };
           },
           onPostTool: async () => {
@@ -692,7 +687,6 @@ export class NedEngine implements TurnDispatcher {
     this.pendingInjectedHistoryItems = [];
     this.activeTurnUserPrompt = userPrompt;
     this.activeTurnMessageRef = options.messageRef;
-    this.activeTurnPlatform = options.platform;
     this.activeTurnStartedAtUtc = new Date().toISOString();
     this.activeLatestAssistantText = undefined;
     const executeTurn = (async (): Promise<NedTurnResult> => {
@@ -881,7 +875,6 @@ export class NedEngine implements TurnDispatcher {
         this.pendingInjectedHistoryItems = [];
         this.activeTurnUserPrompt = undefined;
         this.activeTurnMessageRef = undefined;
-        this.activeTurnPlatform = undefined;
         this.activeTurnStartedAtUtc = undefined;
         this.activeLatestAssistantText = undefined;
         this.activeTurnPromise = undefined;

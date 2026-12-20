@@ -13,10 +13,7 @@ export type {
   BrowserToolOptions,
   BrowserToolOutput,
 } from "./BrowserTool.ts";
-export {
-  createMarkdownTool,
-  markdownToolInputSchema,
-} from "./MarkdownTool.ts";
+export { createMarkdownTool, markdownToolInputSchema } from "./MarkdownTool.ts";
 export type { MarkdownToolInput, MarkdownToolOutput } from "./MarkdownTool.ts";
 export { createMemoryTool, memoryToolInputSchema } from "./MemoryTool.ts";
 export type { MemoryToolInput, MemoryToolOutput } from "./MemoryTool.ts";

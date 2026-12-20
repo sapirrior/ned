@@ -2,10 +2,7 @@ export {
   createNedToolRegistry,
   wrapToolWithOutputSpillover,
 } from "./NedToolRegistry.ts";
-export type {
-  NedToolContext,
-  NedToolProvider,
-} from "./NedToolRegistry.ts";
+export type { NedToolContext, NedToolProvider } from "./NedToolRegistry.ts";
 export {
   createNedEngine,
   mainThreadId,

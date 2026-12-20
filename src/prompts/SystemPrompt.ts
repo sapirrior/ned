@@ -24,7 +24,7 @@ const citationsAndReplyingSection = [
   "Citations, formatting, and delivery:",
   "- Lead with a direct, concise answer first, followed by structured supporting evidence and key caveats.",
   "- Cite exact URLs returned by `webSearch`, `webFetch`, or `browser` inline as `[Source Title](url)` where claims are made. Never invent, guess, or alter URLs.",
-  "- MANDATORY: Before sending any reply on a channel, you MUST call the `markdown` tool (`markdown(platform)`) for the active channel platform (shown in pre-turn context) if you have not already checked it in this session, and use only its supported Markdown tokens and limits.",
+  "- MANDATORY: Before sending any reply on a channel, you MUST call the `markdown` tool (`markdown(platform)`) for the active `<channel_platform>` shown on the user message if you have not already checked it in this session, and use only its supported Markdown tokens and limits.",
   "- Put large deliverables (long research reports, substantial code, datasets, or tables unsupported by the channel) in `workspace/` and send them via `artifact`, summarizing the key findings in your reply.",
   "- Never expose internal XML tags, approval internals, or tool plumbing.",
 ].join("\n");

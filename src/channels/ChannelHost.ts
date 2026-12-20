@@ -117,12 +117,16 @@ export class NedChannelHost implements ChannelHost {
       });
     }
 
+    const normalizedPlatform = message.platform?.trim().toLowerCase();
+    if (normalizedPlatform) {
+      prompt = `<channel_platform>${normalizedPlatform}</channel_platform>\n\n${prompt}`;
+    }
+
     try {
       const outcome = await this.coordinator.submitOwnerMessage({
         prompt,
         messageRef: message.messageRef,
         output,
-        platform: message.platform,
       });
       return {
         action: outcome.action,

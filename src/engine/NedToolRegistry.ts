@@ -9,10 +9,7 @@ import {
   defaultToolOutputMaxChars,
   defaultToolOutputPreviewChars,
 } from "../constants/index.ts";
-import type {
-  PlatformMarkdownSpec,
-  TurnOutput,
-} from "../contracts/index.ts";
+import type { PlatformMarkdownSpec, TurnOutput } from "../contracts/index.ts";
 import type { MemoryStore } from "../memory/index.ts";
 import {
   type ArtifactPayload,
